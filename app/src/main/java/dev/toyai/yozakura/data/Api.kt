@@ -130,6 +130,7 @@ class ApiClient {
         chatId: String,
         message: String,
         model: String?,
+        phoneMotor: Boolean = false,
         onEvent: (JsonObject) -> Unit,
         onDone: (String?) -> Unit,
     ): Job = scope.launch(Dispatchers.IO) {
@@ -139,6 +140,9 @@ class ApiClient {
                 put("chat_id", kotlinx.serialization.json.JsonPrimitive(chatId))
                 put("message", kotlinx.serialization.json.JsonPrimitive(message))
                 model?.let { put("model", kotlinx.serialization.json.JsonPrimitive(it)) }
+                // The phone executes motor tool calls over its own Bluetooth;
+                // the backend only tells the model what happened.
+                put("phone_motor", kotlinx.serialization.json.JsonPrimitive(phoneMotor))
             }.toString()
             val request = Request.Builder()
                 .url("$baseUrl/api/chat/stream")

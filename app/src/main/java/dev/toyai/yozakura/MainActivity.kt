@@ -38,6 +38,7 @@ import dev.toyai.yozakura.ui.ChatScreen
 import dev.toyai.yozakura.ui.ChatViewModel
 import dev.toyai.yozakura.ui.DashboardScreen
 import dev.toyai.yozakura.ui.LogScreen
+import dev.toyai.yozakura.ui.PatternsScreen
 import dev.toyai.yozakura.ui.SettingsScreen
 import dev.toyai.yozakura.ui.Yozakura
 import dev.toyai.yozakura.ui.YozakuraTheme
@@ -126,6 +127,7 @@ fun YozakuraApp(vm: ChatViewModel) {
             }
             composable("dashboard") { DashboardScreen(nav, vm) }
             composable("log") { LogScreen(nav, vm) }
+            composable("patterns") { PatternsScreen(nav, vm) }
             composable("settings") { SettingsScreen(vm) }
         }
     }

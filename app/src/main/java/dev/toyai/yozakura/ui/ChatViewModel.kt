@@ -7,9 +7,14 @@ import dev.toyai.yozakura.data.AppSettings
 import dev.toyai.yozakura.data.CharacterInfo
 import dev.toyai.yozakura.data.ChatInfo
 import dev.toyai.yozakura.data.Message
+import dev.toyai.yozakura.data.PatternLibrary
+import dev.toyai.yozakura.data.SavedPattern
 import dev.toyai.yozakura.data.ToyBle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonElement
@@ -27,6 +32,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
     val settings = AppSettings(app)
     private val api get() = ServiceLocator.api
+    val patterns = PatternLibrary(app)
 
     // ------------------------------------------------------------- chat state
     val chats = MutableStateFlow<List<ChatInfo>>(emptyList())
@@ -162,6 +168,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             chatId = chatId,
             message = text,
             model = null,
+            phoneMotor = true,
             onEvent = { event: JsonObject ->
                 when (event["type"]?.jsonPrimitive?.content) {
                     "text" -> {
@@ -188,12 +195,17 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                             )
                         )
                         bumped
-                        // The backend runs the command through the PC's Bluetooth too,
-                        // but the phone is usually closer to the toy - pulse BLE as well.
-                        // Same packet twice is harmless; the toy just re-executes it.
-                        commands.forEach { cmd ->
-                            val action = cmd.substringAfterLast(' ')
-                            viewModelScope.launch { runCatching { ToyBle.send(getApplication(), action) } }
+                        // The phone owns motor execution: BLE pulses from this
+                        // device, HTTP relay only as fallback. The backend was
+                        // told (phone_motor) not to run them through the PC.
+                        val toolName = event["name"]?.jsonPrimitive?.content
+                        val toolArgs = event["args"]?.jsonPrimitive?.content
+                        if (toolName == "motor_pattern") {
+                            startAIPattern(toolArgs)
+                        } else {
+                            commands.forEach { cmd ->
+                                motorAction(cmd.substringAfterLast(' '))
+                            }
                         }
                     }
                     "tool_result" -> {
@@ -318,5 +330,110 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
     fun stopAll() {
         motorAction("off")
+    }
+
+    // -------------------------------------------------------------- patterns
+    /** Saved pattern library, observable so the Patterns screen re-renders. */
+    val patternList = MutableStateFlow<List<SavedPattern>>(emptyList())
+
+    /** Id of the pattern currently playing, null when idle. */
+    val playingPatternId = MutableStateFlow<String?>(null)
+
+    private var patternJob: Job? = null
+
+    fun refreshPatterns() {
+        patternList.value = patterns.all()
+    }
+
+    /**
+     * Parse a motor_pattern tool call from the stream, save it to the library,
+     * and start playing it on this phone. Duplicates collapse onto the
+     * existing entry so a repeated request does not spam the library.
+     */
+    private fun startAIPattern(argsJson: String?) {
+        val el = runCatching { api.json.parseToJsonElement(argsJson ?: "{}").jsonObject }
+            .getOrNull() ?: return
+        val steps = el["steps"]?.jsonArray?.map { it.jsonPrimitive.content }
+        if (steps.isNullOrEmpty()) return
+        val intervalMs = ((el["interval_seconds"]?.jsonPrimitive?.content?.toFloatOrNull()
+            ?: 1f).coerceIn(0.25f, 120f) * 1000f).toLong()
+        val durationMs = ((el["duration_seconds"]?.jsonPrimitive?.content?.toFloatOrNull()
+            ?: 60f).coerceIn(1f, 600f) * 1000f).toLong()
+        val randomOrder = el["random_order"]?.jsonPrimitive?.content == "true"
+        val maxIntervalMs = ((el["max_interval_seconds"]?.jsonPrimitive?.content
+            ?.toFloatOrNull() ?: 0f).coerceAtLeast(0f) * 1000f).toLong()
+        val p = patterns.findOrCreate(
+            steps = steps,
+            intervalMs = intervalMs,
+            durationMs = durationMs,
+            randomOrder = randomOrder,
+            maxIntervalMs = maxIntervalMs,
+            name = steps.joinToString(" → "),
+        )
+        refreshPatterns()
+        playPattern(p)
+    }
+
+    /**
+     * Play a saved pattern on the phone's own Bluetooth: cycle steps at the
+     * saved interval scaled by the user's speed multiplier, then stop.
+     * Tapping play on the already-playing pattern stops it.
+     */
+    fun playPattern(p: SavedPattern) {
+        if (playingPatternId.value == p.id) {
+            stopPattern()
+            return
+        }
+        patternJob?.cancel()
+        playingPatternId.value = p.id
+        patternJob = viewModelScope.launch {
+            val seq = if (p.randomOrder) p.steps.shuffled() else p.steps
+            val speed = p.speed.coerceIn(0.5f, 2.0f)
+            val endAt = System.currentTimeMillis() + (p.durationMs / speed).toLong()
+            var i = 0
+            while (isActive && System.currentTimeMillis() < endAt) {
+                dispatchMotor(seq[i % seq.size])
+                // Jitter between interval and max_interval when configured,
+                // so long patterns do not feel metronomic.
+                val waitMs = if (p.maxIntervalMs > p.intervalMs && p.randomOrder) {
+                    val lo = p.intervalMs
+                    val hi = p.maxIntervalMs
+                    lo + (Math.random() * (hi - lo)).toLong()
+                } else {
+                    p.intervalMs
+                }
+                i++
+                delay((waitMs / speed).toLong().coerceAtLeast(100L))
+            }
+            if (playingPatternId.value == p.id) {
+                playingPatternId.value = null
+                dispatchMotor("off")
+            }
+        }
+    }
+
+    fun stopPattern() {
+        patternJob?.cancel()
+        patternJob = null
+        if (playingPatternId.value != null) {
+            playingPatternId.value = null
+            viewModelScope.launch { dispatchMotor("off") }
+        }
+    }
+
+    fun toggleFavorite(id: String) {
+        patterns.toggleFavorite(id)
+        refreshPatterns()
+    }
+
+    fun setPatternSpeed(id: String, speed: Float) {
+        patterns.setSpeed(id, speed)
+        refreshPatterns()
+    }
+
+    fun deletePattern(id: String) {
+        if (playingPatternId.value == id) stopPattern()
+        patterns.delete(id)
+        refreshPatterns()
     }
 }

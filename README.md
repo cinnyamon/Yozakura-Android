@@ -19,7 +19,15 @@ Package `dev.toyai.yozakura`, version 1.4.0, minSdk 26, target/compileSdk 35.
   stop it, big STOP bar, and a command history page behind the clock icon.
 - **Direct BLE control**: the toy listens for BLE advertisements, so the phone
   advertises the command packets itself. If Bluetooth is unavailable the app
-  silently falls back to the backend's `/api/motor` relay.
+  silently falls back to the backend's `/api/motor` relay. The backend is told
+  (`phone_motor`) not to execute motor tool calls through the PC at all, so
+  every AI-driven movement runs on the phone.
+- **Pattern library**: when the AI creates a pattern (`motor_pattern` tool
+  call), the phone saves it and plays it back over its own Bluetooth, same
+  steps, interval and duration. A Patterns page (music icon in the Room
+  header) lists everything saved: favorite it, replay or stop it, scale the
+  pace with a 0.5x to 2x speed slider, or delete it. Identical requests
+  collapse into one entry.
 - **Setup**: three menus. Connectivity (server URL, status, Bluetooth
   enable/grant), Appearance (Material You colors from the wallpaper), Test
   (send one pulse to check the toy).

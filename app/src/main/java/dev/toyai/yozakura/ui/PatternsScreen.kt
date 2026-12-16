@@ -1,0 +1,193 @@
+package dev.toyai.yozakura.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavHostController
+import com.composables.icons.lucide.ChevronLeft
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Play
+import com.composables.icons.lucide.Square
+import com.composables.icons.lucide.Star
+import com.composables.icons.lucide.StarOff
+import com.composables.icons.lucide.Trash2
+import dev.toyai.yozakura.data.SavedPattern
+
+/**
+ * The pattern library: everything the AI created, plus duplicates collapsed.
+ * Favorite, replay, adjust the speed, or delete. Playing a pattern runs it
+ * on the phone's own Bluetooth.
+ */
+@Composable
+fun PatternsScreen(nav: NavHostController, vm: ChatViewModel) {
+    val list by vm.patternList.collectAsState()
+    val playingId by vm.playingPatternId.collectAsState()
+
+    LaunchedEffect(Unit) { vm.refreshPatterns() }
+
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        ) {
+            IconButton(onClick = { nav.popBackStack() }) {
+                Icon(Lucide.ChevronLeft, contentDescription = "Back",
+                     tint = Yozakura.Soft)
+            }
+            Text("Patterns", style = MaterialTheme.typography.titleLarge,
+                 modifier = Modifier.weight(1f))
+        }
+
+        if (list.isEmpty()) {
+            Text("No saved patterns yet. Ask a companion to build one.",
+                 color = Yozakura.Dim, fontSize = 13.sp,
+                 modifier = Modifier.padding(top = 12.dp))
+        }
+
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            items(list) { p ->
+                PatternCard(
+                    p = p,
+                    playing = playingId == p.id,
+                    onToggleFavorite = { vm.toggleFavorite(p.id) },
+                    onPlay = { vm.playPattern(p) },
+                    onStop = { vm.stopPattern() },
+                    onSpeed = { vm.setPatternSpeed(p.id, it) },
+                    onDelete = { vm.deletePattern(p.id) },
+                )
+            }
+            item { Spacer(Modifier.height(20.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun PatternCard(
+    p: SavedPattern,
+    playing: Boolean,
+    onToggleFavorite: () -> Unit,
+    onPlay: () -> Unit,
+    onStop: () -> Unit,
+    onSpeed: (Float) -> Unit,
+    onDelete: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(
+                if (playing) Yozakura.Grape.copy(alpha = 0.5f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            )
+            .padding(14.dp),
+    ) {
+        Column {
+            // name row: star, name, delete
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onToggleFavorite, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        if (p.favorite) Lucide.Star else Lucide.StarOff,
+                        contentDescription = "Favorite",
+                        tint = if (p.favorite) Yozakura.Lantern else Yozakura.Dim,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    p.name,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                    Icon(Lucide.Trash2, contentDescription = "Delete",
+                         tint = Yozakura.Dim, modifier = Modifier.size(16.dp))
+                }
+            }
+
+            // meta line: cadence, duration, source
+            val dur = p.durationMs / 1000
+            val meta = buildString {
+                append("every ${fmtSec(p.intervalMs / 1000f)}")
+                append(" · ")
+                append(if (dur >= 60) "${dur / 60}m ${dur % 60}s" else "${dur}s")
+                if (p.randomOrder) append(" · random")
+                append(" · ")
+                append("${p.steps.size} steps")
+            }
+            Text(meta, color = Yozakura.Dim, fontSize = 12.sp)
+
+            Spacer(Modifier.height(8.dp))
+
+            // play/stop + speed slider
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { if (playing) onStop() else onPlay() },
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Icon(
+                        if (playing) Lucide.Square else Lucide.Play,
+                        contentDescription = if (playing) "Stop" else "Play",
+                        tint = if (playing) Yozakura.EmberHi else Yozakura.Jade,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Slider(
+                    value = p.speed,
+                    onValueChange = onSpeed,
+                    valueRange = 0.5f..2.0f,
+                    steps = 2,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Yozakura.Blossom,
+                        activeTrackColor = Yozakura.Blossom,
+                        inactiveTrackColor = Yozakura.Line,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "${p.speed}x",
+                    color = Yozakura.Paper, fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.width(34.dp),
+                )
+            }
+        }
+    }
+}
+
+private fun fmtSec(s: Float): String =
+    if (s == s.toLong().toFloat()) "${s.toLong()}s" else "${"%.1f".format(s)}s"

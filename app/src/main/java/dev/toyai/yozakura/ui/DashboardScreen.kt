@@ -47,6 +47,7 @@ import com.composables.icons.lucide.BluetoothConnected
 import com.composables.icons.lucide.CircleStop
 import com.composables.icons.lucide.History
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.ListMusic
 import com.composables.icons.lucide.Radio
 import kotlinx.coroutines.delay
 
@@ -135,6 +136,10 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
         ) {
             Text("The Room", style = MaterialTheme.typography.titleLarge,
                  modifier = Modifier.weight(1f))
+            IconButton(onClick = { nav.navigate("patterns") }) {
+                Icon(Lucide.ListMusic, contentDescription = "Patterns",
+                     tint = Yozakura.Soft, modifier = Modifier.size(20.dp))
+            }
             IconButton(onClick = { nav.navigate("log") }) {
                 Icon(Lucide.History, contentDescription = "Command log",
                      tint = Yozakura.Soft, modifier = Modifier.size(20.dp))
