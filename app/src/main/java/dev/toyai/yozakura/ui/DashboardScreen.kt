@@ -1,0 +1,431 @@
+package dev.toyai.yozakura.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavHostController
+import com.composables.icons.lucide.BluetoothConnected
+import com.composables.icons.lucide.CircleStop
+import com.composables.icons.lucide.History
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Radio
+import kotlinx.coroutines.delay
+
+private data class TrailPoint(val x: Float, val y: Float, val lane: Int, val time: Long)
+
+private data class LaneDef(val action: String, val label: String, val num: String, val color: Color)
+
+private val lanes = listOf(
+    LaneDef("speed3", "SPEED 3", "3", Yozakura.Blossom),
+    LaneDef("speed2", "SPEED 2", "2", Yozakura.Moon),
+    LaneDef("speed1", "SPEED 1", "1", Yozakura.Jade),
+)
+
+/** P4..P9 - the toy's six built-in programs. */
+private val extraPatterns = listOf("pattern4", "pattern5", "pattern6", "pattern7", "pattern8", "pattern9")
+
+private const val TRAIL_MS = 1400L
+private const val FIRE_THROTTLE_MS = 50L
+
+@Composable
+fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
+    var live by remember { mutableStateOf(false) }
+    var activeLane by remember { mutableStateOf<Int?>(null) }
+    /** Last fired action, kept highlighted until another fire or STOP. */
+    var selected by remember { mutableStateOf<String?>(null) }
+    var lastFire by remember { mutableStateOf(0L) }
+    val trail = remember { mutableStateListOf<TrailPoint>() }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    // Bluetooth readiness, re-polled while the screen is open (user may flip BT
+    // in system settings and come straight back here).
+    var bleReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            bleReady = vm.bleReady()
+            delay(1500)
+        }
+    }
+
+    // Fade ticker: only runs while there is something to fade.
+    LaunchedEffect(live, trail.isNotEmpty()) {
+        while (live || trail.isNotEmpty()) {
+            now = System.currentTimeMillis()
+            trail.removeAll { it.time < now - TRAIL_MS - 200 }
+            delay(50)
+        }
+    }
+
+    fun laneOf(y: Float, height: Float): Int =
+        (y / (height / 3f)).toInt().coerceIn(0, 2)
+
+    fun fire(action: String, force: Boolean = false) {
+        val t = System.currentTimeMillis()
+        if (!force && t - lastFire < FIRE_THROTTLE_MS) return
+        lastFire = t
+        vm.motorAction(action)
+        selected = if (action == "off") null else action
+    }
+
+    /** Tap on a grid cell: fire it, or tap the lit one again to stop. */
+    fun toggle(action: String) {
+        if (selected == action) {
+            selected = null
+            live = false
+            activeLane = null
+            trail.clear()
+            vm.motorAction("off")
+        } else {
+            fire(action, force = true)
+        }
+    }
+
+    val shownLane = lanes.indexOfFirst { it.action == selected }.takeIf { it >= 0 }
+    val shownColor = shownLane?.let { lanes[it].color }
+
+    // Page does not scroll: the canvas must never fight a drag gesture. Only
+    // the command log below scrolls, inside its own weighted area.
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(vertical = 10.dp),
+        ) {
+            Text("The Room", style = MaterialTheme.typography.titleLarge,
+                 modifier = Modifier.weight(1f))
+            IconButton(onClick = { nav.navigate("log") }) {
+                Icon(Lucide.History, contentDescription = "Command log",
+                     tint = Yozakura.Soft, modifier = Modifier.size(20.dp))
+            }
+            // Bluetooth / server status chip
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(MaterialTheme.shapes.small)
+                    .background(
+                        if (bleReady) Yozakura.Jade.copy(alpha = 0.12f)
+                        else Yozakura.Lantern.copy(alpha = 0.12f)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Icon(
+                    if (bleReady) Lucide.BluetoothConnected else Lucide.Radio,
+                    contentDescription = null,
+                    tint = if (bleReady) Yozakura.Jade else Yozakura.Lantern,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.size(6.dp))
+                Text(
+                    if (bleReady) "Connected" else "Server",
+                    color = if (bleReady) Yozakura.Jade else Yozakura.Lantern,
+                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        // ------------------------------------------------------ speed readout
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "SPEED",
+                    color = Yozakura.Dim, fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
+                )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        shownLane?.let { lanes[it].num } ?: "–",
+                        color = shownColor ?: Yozakura.Dim.copy(alpha = 0.4f),
+                        fontSize = 52.sp, fontWeight = FontWeight.Bold,
+                        lineHeight = 52.sp,
+                    )
+                    if (shownLane != null) {
+                        Spacer(Modifier.size(10.dp))
+                        Text(
+                            if (live) "running" else "last",
+                            color = Yozakura.Soft, fontSize = 12.sp,
+                            modifier = Modifier.padding(bottom = 10.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // ------------------------------------------------------------- canvas
+        // Fills whatever vertical space is left, so the page always fits.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(MaterialTheme.shapes.large)
+                .background(Yozakura.Ink)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var lane: Int? = null
+                            live = true
+                            val l0 = laneOf(down.position.y, size.height.toFloat())
+                            lane = l0
+                            activeLane = l0
+                            trail.add(TrailPoint(down.position.x, down.position.y, l0, System.currentTimeMillis()))
+                            fire(lanes[l0].action)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.first()
+                                if (!change.pressed) break
+                                val l = laneOf(change.position.y, size.height.toFloat())
+                                trail.add(TrailPoint(change.position.x, change.position.y, l, System.currentTimeMillis()))
+                                if (l != lane) {
+                                    lane = l
+                                    activeLane = l
+                                    fire(lanes[l].action)
+                                }
+                            }
+                            live = false
+                            activeLane = null
+                            lane = null
+                            fire("off", force = true)
+                        }
+                    }
+                },
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val laneH = size.height / 3f
+                // lanes: subtle alternation, highlight the active one
+                for (i in 0..2) {
+                    val top = i * laneH
+                    when {
+                        activeLane == i -> drawRect(
+                            lanes[i].color.copy(alpha = 0.10f),
+                            Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, laneH)
+                        )
+                        i % 2 == 1 -> drawRect(
+                            Color.White.copy(alpha = 0.025f),
+                            Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, laneH)
+                        )
+                    }
+                    if (i in 1..2) {
+                        drawLine(
+                            Yozakura.Line.copy(alpha = 0.6f),
+                            Offset(0f, top), Offset(size.width, top),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                                floatArrayOf(8.dp.toPx(), 8.dp.toPx())
+                            ),
+                        )
+                    }
+                }
+
+                // trail: one connected, fading stroke through recent points
+                for (i in 1 until trail.size) {
+                    val a = trail[i - 1]
+                    val b = trail[i]
+                    val age = now - b.time
+                    if (age > TRAIL_MS) continue
+                    val fade = (1f - age / TRAIL_MS).toFloat().coerceIn(0f, 1f)
+                    drawLine(
+                        lanes[b.lane].color.copy(alpha = fade * 0.85f),
+                        Offset(a.x, a.y), Offset(b.x, b.y),
+                        strokeWidth = (3.dp + 6.dp * fade).toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+
+                // glowing head at the finger
+                if (live && trail.isNotEmpty()) {
+                    val last = trail.last()
+                    val headColor = lanes[last.lane].color
+                    drawCircle(headColor.copy(alpha = 0.25f), radius = 16.dp.toPx(),
+                               center = Offset(last.x, last.y))
+                    drawCircle(headColor.copy(alpha = 0.6f), radius = 9.dp.toPx(),
+                               center = Offset(last.x, last.y))
+                    drawCircle(Color.White, radius = 4.dp.toPx(),
+                               center = Offset(last.x, last.y))
+                }
+            }
+            // lane labels
+            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                lanes.forEach { lane ->
+                    Text(
+                        lane.label, color = lane.color.copy(alpha = 0.8f),
+                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 2.sp,
+                        modifier = Modifier.padding(start = 12.dp, top = 8.dp),
+                    )
+                }
+            }
+        }
+
+        Text(
+            "Drag across lanes. Release to stop.",
+            color = Yozakura.Dim, fontSize = 12.sp,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        // ------------------------------------------------- 3×3 command grid
+        // Row 1: the three speeds (P1–P3). Rows 2–3: built-in programs P4–P9.
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // speeds row
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                lanes.forEach { lane ->
+                    GridButton(
+                        modifier = Modifier.weight(1f),
+                        big = lane.num,
+                        small = "speed",
+                        color = lane.color,
+                        selected = selected == lane.action,
+                        onClick = { toggle(lane.action) },
+                    )
+                }
+            }
+            // patterns 3x2
+            extraPatterns.chunked(3).forEachIndexed { rowIndex, row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEachIndexed { i, p ->
+                        GridButton(
+                            modifier = Modifier.weight(1f),
+                            big = "P${rowIndex * 3 + i + 4}",
+                            small = "pattern",
+                            color = Yozakura.Moon,
+                            selected = selected == p,
+                            onClick = { toggle(p) },
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // ------------------------------------------------------------- stop all
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(Yozakura.Ember)
+                .clickable {
+                    trail.clear()
+                    live = false
+                    activeLane = null
+                    selected = null
+                    vm.motorAction("off")
+                },
+        ) {
+            Icon(
+                Lucide.CircleStop,
+                contentDescription = null, tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.size(8.dp))
+            Text("STOP", color = Color.White,
+                 fontWeight = FontWeight.Bold, fontSize = 14.sp, letterSpacing = 1.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** One big cell of the command grid: prominent value + quiet caption. */
+@Composable
+private fun GridButton(
+    modifier: Modifier,
+    big: String,
+    small: String,
+    color: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = MaterialTheme.shapes.medium
+    val haptics = LocalHapticFeedback.current
+    var pressed by remember { mutableStateOf(false) }
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        if (pressed) 0.94f else 1f,
+        animationSpec = androidx.compose.animation.core.tween(110),
+        label = "press",
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .height(68.dp)
+            .clip(shape)
+            .background(if (selected) color.copy(alpha = 0.18f) else Yozakura.Panel)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) color else Yozakura.Line,
+                shape = shape,
+            )
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .pointerInput(onClick) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    },
+                    onTap = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    },
+                )
+            },
+    ) {
+        Text(big, color = if (selected) color else Yozakura.Paper.copy(alpha = 0.9f),
+             fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
+        Text(small, color = if (selected) color.copy(alpha = 0.8f) else Yozakura.Dim,
+             fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+    }
+}
+
+/** graphicsLayer scale, kept as an extension so the call site stays clean. */

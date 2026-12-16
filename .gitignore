@@ -1,0 +1,15 @@
+# gradle
+.gradle/
+build/
+.kotlin/
+local.properties
+
+# studio
+.idea/
+*.iml
+
+# artifacts we rebuild
+output/*.apk
+
+# os
+.DS_Store

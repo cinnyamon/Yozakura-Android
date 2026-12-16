@@ -1,0 +1,132 @@
+package dev.toyai.yozakura
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.composables.icons.lucide.Gauge
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MessagesSquare
+import com.composables.icons.lucide.Settings
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import dev.toyai.yozakura.ui.ChatListScreen
+import dev.toyai.yozakura.ui.ChatScreen
+import dev.toyai.yozakura.ui.ChatViewModel
+import dev.toyai.yozakura.ui.DashboardScreen
+import dev.toyai.yozakura.ui.LogScreen
+import dev.toyai.yozakura.ui.SettingsScreen
+import dev.toyai.yozakura.ui.Yozakura
+import dev.toyai.yozakura.ui.YozakuraTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContent {
+            val vm: ChatViewModel = viewModel()
+            val dynamic by vm.dynamicColors.collectAsState()
+            YozakuraTheme(dynamicColors = dynamic) {
+                YozakuraApp(vm)
+            }
+        }
+    }
+}
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    Tab("chats", "Chats", Lucide.MessagesSquare),
+    Tab("dashboard", "Room", Lucide.Gauge),
+    Tab("settings", "Setup", Lucide.Settings),
+)
+
+@Composable
+fun YozakuraApp(vm: ChatViewModel) {
+    val nav = rememberNavController()
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.init() }
+
+    val backStack by nav.currentBackStackEntryAsState()
+    val showBar = tabs.any { it.route == backStack?.destination?.route }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (showBar) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    tabs.forEach { tab ->
+                        val selected = backStack?.destination?.hierarchy
+                            ?.any { it.route == tab.route } == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                nav.navigate(tab.route) {
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Yozakura.Blossom,
+                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unselectedIconColor = Yozakura.Dim,
+                                unselectedTextColor = Yozakura.Dim,
+                                indicatorColor = MaterialTheme.colorScheme.surfaceVariant,
+                            ),
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(
+            navController = nav,
+            startDestination = "chats",
+            modifier = Modifier.padding(padding),
+            // Quick, springy cross-fade with a hint of travel: the app should
+            // feel instant, not like a page load.
+            enterTransition = {
+                fadeIn(tween(180)) +
+                    slideInHorizontally(tween(260)) { it / 20 }
+            },
+            exitTransition = { fadeOut(tween(140)) },
+            popEnterTransition = { fadeIn(tween(180)) },
+            popExitTransition = {
+                fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { it / 20 }
+            },
+        ) {
+            composable("chats") { ChatListScreen(nav, vm) }
+            composable("chat/{chatId}") { entry ->
+                ChatScreen(nav, vm, entry.arguments?.getString("chatId") ?: "")
+            }
+            composable("dashboard") { DashboardScreen(nav, vm) }
+            composable("log") { LogScreen(nav, vm) }
+            composable("settings") { SettingsScreen(vm) }
+        }
+    }
+}

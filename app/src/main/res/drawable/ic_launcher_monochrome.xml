@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Solid-alpha sprout for the Android 13+ themed-icon layer. -->
+    <group android:scaleX="2.2" android:scaleY="2.2" android:translateX="27.6" android:translateY="27.6">
+        <path android:pathData="M12,3c1.8,2.4 1.8,5.6 0,8 -1.8,-2.4 -1.8,-5.6 0,-8z"
+            android:fillColor="#FFFFFF"/>
+        <path android:pathData="M12,11c2.9,-1 5.8,0.1 7.5,2.5 -2.9,1 -5.8,-0.1 -7.5,-2.5z"
+            android:fillColor="#FFFFFF"/>
+        <path android:pathData="M12,11c-2.9,-1 -5.8,0.1 -7.5,2.5 2.9,1 5.8,-0.1 7.5,-2.5z"
+            android:fillColor="#FFFFFF"/>
+        <path android:pathData="M12,11v10" android:strokeColor="#FFFFFF" android:strokeWidth="1.6"
+            android:strokeLineCap="round"/>
+    </group>
+</vector>

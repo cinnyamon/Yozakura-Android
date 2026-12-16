@@ -1,0 +1,169 @@
+package dev.toyai.yozakura.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+// --------------------------------------------------------------------- models
+
+@Serializable
+data class CharacterInfo(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val avatar: String? = null,
+    val greeting: String? = null,
+)
+
+@Serializable
+data class ChatInfo(
+    val id: String,
+    val title: String,
+    @SerialName("created_at") val createdAt: Double = 0.0,
+    @SerialName("updated_at") val updatedAt: Double = 0.0,
+    val character: CharacterInfo,
+)
+
+/** One UI bubble. Tool messages carry name/args/result instead of content. */
+@Serializable
+data class Message(
+    val role: String,                       // "user" | "assistant" | "tool"
+    val content: String = "",
+    val name: String? = null,
+    val args: String? = null,
+    val commands: List<String> = emptyList(),
+    val result: String? = null,
+)
+
+@Serializable
+data class CommandLogEntry(
+    val time: String,
+    val command: String,
+    val result: String? = null,
+    @SerialName("returncode") val returnCode: Int? = null,
+)
+
+class ApiException(message: String) : Exception(message)
+
+// --------------------------------------------------------------------- client
+
+class ApiClient {
+    /** Mutable so the settings screen can point the app at a different PC. */
+    @Volatile
+    var baseUrl: String = "http://10.0.2.2:8000"
+        set(value) {
+            field = value.trim().trimEnd('/')
+        }
+
+    val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.MINUTES)      // long-lived SSE stream
+        .build()
+
+    private fun request(path: String, method: String, body: String? = null): Request {
+        val builder = Request.Builder().url(baseUrl + path)
+        body?.let {
+            builder.method(method, it.toRequestBody("application/json".toMediaType()))
+        } ?: builder.method(method, null)
+        return builder.build()
+    }
+
+    private fun parseError(responseBody: String): String {
+        return try {
+            json.parseToJsonElement(responseBody).jsonObject["detail"]?.jsonPrimitive?.content
+                ?: "Request failed"
+        } catch (e: Exception) {
+            "Request failed"
+        }
+    }
+
+    suspend fun get(path: String): kotlinx.serialization.json.JsonElement = withContext(Dispatchers.IO) {
+        http.newCall(request(path, "GET")).execute().use { resp ->
+            val text = resp.body?.string() ?: ""
+            if (!resp.isSuccessful) throw ApiException(parseError(text))
+            json.parseToJsonElement(text)
+        }
+    }
+
+    suspend fun post(path: String, body: kotlinx.serialization.json.JsonElement? = null):
+        kotlinx.serialization.json.JsonElement = withContext(Dispatchers.IO) {
+        val payload = body?.toString()
+        http.newCall(request(path, "POST", payload)).execute().use { resp ->
+            val text = resp.body?.string() ?: ""
+            if (!resp.isSuccessful) throw ApiException(parseError(text))
+            if (text.isEmpty()) json.parseToJsonElement("{}") else json.parseToJsonElement(text)
+        }
+    }
+
+    suspend fun delete(path: String): kotlinx.serialization.json.JsonElement =
+        withContext(Dispatchers.IO) {
+            http.newCall(request(path, "DELETE")).execute().use { resp ->
+                val text = resp.body?.string() ?: ""
+                if (!resp.isSuccessful) throw ApiException(parseError(text))
+                json.parseToJsonElement(if (text.isEmpty()) "{}" else text)
+            }
+        }
+
+    /**
+     * Streams one chat turn. Events arrive as `data: {...}` SSE lines with
+     * types: text | tool | tool_result | done | error. Runs until the stream
+     * closes or the returned Job is cancelled.
+     */
+    fun streamChat(
+        scope: CoroutineScope,
+        chatId: String,
+        message: String,
+        model: String?,
+        onEvent: (JsonObject) -> Unit,
+        onDone: (String?) -> Unit,
+    ): Job = scope.launch(Dispatchers.IO) {
+        var failure: String? = null
+        try {
+            val payload = kotlinx.serialization.json.buildJsonObject {
+                put("chat_id", kotlinx.serialization.json.JsonPrimitive(chatId))
+                put("message", kotlinx.serialization.json.JsonPrimitive(message))
+                model?.let { put("model", kotlinx.serialization.json.JsonPrimitive(it)) }
+            }.toString()
+            val request = Request.Builder()
+                .url("$baseUrl/api/chat/stream")
+                .post(payload.toRequestBody("application/json".toMediaType()))
+                .build()
+            http.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw ApiException(parseError(resp.body?.string() ?: ""))
+                }
+                resp.body?.source()?.let { source ->
+                    while (!source.exhausted()) {
+                        val line = source.readUtf8Line() ?: break
+                        if (!line.startsWith("data: ")) continue
+                        val event = json.parseToJsonElement(line.removePrefix("data: ")).jsonObject
+                        val type = event["type"]?.jsonPrimitive?.content
+                        if (type == "error") {
+                            throw ApiException(event["error"]?.jsonPrimitive?.content ?: "Stream error")
+                        }
+                        onEvent(event)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            failure = e.message ?: "Connection failed"
+        }
+        onDone(failure)
+    }
+}
