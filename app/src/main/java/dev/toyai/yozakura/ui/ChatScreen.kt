@@ -4,6 +4,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -307,8 +309,34 @@ private fun ToolBubble(msg: Message) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Column {
-            Icon(Lucide.Zap, contentDescription = null, tint = Yozakura.Lantern,
-                 modifier = Modifier.size(13.dp))
+            // Top row: what plays, in order, plus how long it runs.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Lucide.Zap, contentDescription = null, tint = Yozakura.Lantern,
+                     modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(6.dp))
+                val chips = if (isPattern) steps else listOfNotNull(
+                    args?.get("action")?.jsonPrimitive?.content
+                        ?: msg.commands.firstOrNull()?.substringAfterLast(' '),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                ) {
+                    chips.forEach { act -> MiniStepChip(act) }
+                }
+                if (isPattern) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        buildString {
+                            if (durationMs > 0) append(fmtDur(durationMs / 1000f))
+                            append(if (durationMs > 0) " · " else "")
+                            append("every ").append(fmtDur(intervalMs / 1000f))
+                            if (randomOrder) append(" · shuffle")
+                        },
+                        fontSize = 10.sp, color = Yozakura.Dim, maxLines = 1,
+                    )
+                }
+            }
             Spacer(Modifier.height(8.dp))
             WaveformView(
                 segs = segs,
@@ -349,6 +377,29 @@ private fun ToolBubble(msg: Message) {
                 TextButton(onClick = { details = false }) { Text("Close") }
             },
         )
+    }
+}
+
+/** A tiny pill naming one step of a pattern: its label plus its wave. */
+@Composable
+private fun MiniStepChip(action: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Yozakura.Panel)
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+    ) {
+        val label = when {
+            action.startsWith("speed") -> action.removePrefix("speed")
+            action.startsWith("pattern") -> "P" + action.removePrefix("pattern")
+            else -> action
+        }
+        Text(label, color = Yozakura.Paper.copy(alpha = 0.85f),
+             fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(5.dp))
+        WaveIcon(action, modifier = Modifier.width(24.dp).height(10.dp),
+                 tint = Yozakura.Moon)
     }
 }
 

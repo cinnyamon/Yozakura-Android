@@ -1,6 +1,11 @@
 package dev.toyai.yozakura.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,11 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,11 +28,19 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
@@ -68,128 +80,248 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        // ---------------------------------------------------------------- header
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp),
         ) {
             IconButton(onClick = { vm.stopPattern(); nav.popBackStack() }) {
                 Icon(Lucide.ChevronLeft, contentDescription = "Back", tint = Yozakura.Soft)
             }
-            Text(p.name, style = MaterialTheme.typography.titleMedium,
-                 maxLines = 1,
-                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                 modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(4.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    p.name, color = Yozakura.Paper, fontSize = 20.sp,
+                    fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                Text(
+                    "every ${fmtDur(p.intervalMs / 1000f)} · ${fmtDur(p.durationMs / 1000f)}" +
+                        if (p.randomOrder) " · random order" else "",
+                    color = Yozakura.Dim, fontSize = 11.sp,
+                )
+            }
         }
 
         // ------------------------------------------------- oscilloscope + head
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(150.dp)
-                .clip(MaterialTheme.shapes.large)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                .height(190.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Yozakura.Panel)
+                .border(
+                    width = if (playing) 1.5.dp else 1.dp,
+                    color = if (playing) Yozakura.Blossom.copy(alpha = 0.45f) else Yozakura.Line,
+                    shape = RoundedCornerShape(24.dp),
+                ),
         ) {
             WaveformView(
                 segs = segs,
                 progress = if (playing) head else startFrac,
-                modifier = Modifier.fillMaxSize().padding(10.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 14.dp),
                 tint = Yozakura.Blossom,
             )
         }
 
         // ------------------------------------------------------------ scrubber
-        Slider(
+        Spacer(Modifier.height(10.dp))
+        MiniSlider(
             value = startFrac,
-            onValueChange = { startFrac = it },
-            onValueChangeFinished = {
-                if (playing) vm.playPattern(p, startFrac, loop, speed)
-            },
-            colors = SliderDefaults.colors(
-                thumbColor = Yozakura.Blossom,
-                activeTrackColor = Yozakura.Blossom,
-                inactiveTrackColor = Yozakura.Line,
-            ),
+            range = 0f..1f,
+            accent = Yozakura.Blossom,
+            onChange = { startFrac = it },
+            onDone = { if (playing) vm.playPattern(p, startFrac, loop, speed) },
         )
         Text(
-            if (playing) "playing" else "drag to pick a start point",
+            if (playing) if (loop) "playing · looping" else "playing"
+            else "drag to pick a start point",
             color = Yozakura.Dim, fontSize = 11.sp,
-        )
-
-        Spacer(Modifier.height(6.dp))
-
-        // -------------------------------------------------------- transport row
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = {
-                    if (playing) vm.stopPattern()
-                    else vm.playPattern(p, startFrac, loop, speed)
-                },
-                modifier = Modifier.size(52.dp),
-            ) {
-                Icon(
-                    if (playing) Lucide.Pause else Lucide.Play,
-                    contentDescription = if (playing) "Stop" else "Play",
-                    tint = if (playing) Yozakura.EmberHi else Yozakura.Jade,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            IconButton(onClick = {
-                loop = !loop
-                if (playing) vm.playPattern(p, head, loop, speed)
-            }) {
-                Icon(Lucide.Repeat, contentDescription = "Loop",
-                     tint = if (loop) Yozakura.Lantern else Yozakura.Dim,
-                     modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                "${fmtSpeed(speed)}x",
-                color = Yozakura.Paper, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-            )
-        }
-
-        Slider(
-            value = speed,
-            onValueChange = { speed = it },
-            onValueChangeFinished = {
-                if (playing) vm.playPattern(p, head, loop, speed)
-            },
-            valueRange = 0.25f..4f,
-            colors = SliderDefaults.colors(
-                thumbColor = Yozakura.Moon,
-                activeTrackColor = Yozakura.Moon,
-                inactiveTrackColor = Yozakura.Line,
-            ),
-        )
-        Text(
-            "speed · ${fmtSpeed(speed)}x" + if (loop) " · looping" else "",
-            color = Yozakura.Dim, fontSize = 11.sp,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = TextAlign.Center,
         )
 
         Spacer(Modifier.height(14.dp))
 
-        // ------------------------------------------------------------- meta
-        val dur = p.durationMs / 1000
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            p.steps.forEach { Text(
-                it, color = Yozakura.Soft, fontSize = 11.sp,
+        // -------------------------------------------------------- transport row
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = {
+                loop = !loop
+                if (playing) vm.playPattern(p, head, loop, speed)
+            }) {
+                Icon(
+                    Lucide.Repeat, contentDescription = "Loop",
+                    tint = if (loop) Yozakura.Lantern else Yozakura.Dim,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(28.dp))
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .clip(MaterialTheme.shapes.small)
-                    .background(Yozakura.Panel)
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
-            ) }
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (playing) Yozakura.Grape else Yozakura.Blossom,
+                    )
+                    .border(
+                        width = if (playing) 1.5.dp else 0.dp,
+                        color = Yozakura.Blossom.copy(alpha = 0.6f),
+                        shape = CircleShape,
+                    )
+                    .clickable {
+                        if (playing) vm.stopPattern()
+                        else vm.playPattern(p, startFrac, loop, speed)
+                    },
+            ) {
+                Icon(
+                    if (playing) Lucide.Pause else Lucide.Play,
+                    contentDescription = if (playing) "Stop" else "Play",
+                    tint = if (playing) Yozakura.Blossom else Yozakura.Ink,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+            Spacer(Modifier.width(28.dp))
+            Text(
+                "${fmtSpeed(speed)}x",
+                color = Yozakura.Dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(44.dp),
+            )
+            Spacer(Modifier.weight(1f))
         }
-        Text(
-            "every ${p.intervalMs / 1000f}s · " +
-                (if (dur >= 60) "${dur / 60}m ${dur % 60}s" else "${dur}s") +
-                if (p.randomOrder) " · random order" else "",
-            color = Yozakura.Dim, fontSize = 12.sp,
-            modifier = Modifier.padding(top = 6.dp),
+
+        Spacer(Modifier.height(18.dp))
+
+        // ---------------------------------------------------------- speed card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Yozakura.Panel)
+                .border(1.dp, Yozakura.Line, RoundedCornerShape(20.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "SPEED", color = Yozakura.Dim, fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "${fmtSpeed(speed)}x", color = Yozakura.Moon,
+                    fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                )
+            }
+            MiniSlider(
+                value = speed,
+                range = 0.25f..4f,
+                accent = Yozakura.Moon,
+                onChange = { speed = it },
+                onDone = { if (playing) vm.playPattern(p, head, loop, speed) },
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        // --------------------------------------------------------------- steps
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            p.steps.forEach { act ->
+                val label = when {
+                    act.startsWith("speed") -> act.removePrefix("speed")
+                    act.startsWith("pattern") -> "P" + act.removePrefix("pattern")
+                    else -> act
+                }
+                Text(
+                    label, color = Yozakura.Soft, fontSize = 11.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Yozakura.Panel)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * A slim custom slider: thin rounded track, soft progress fill, round thumb.
+ * Drag or tap anywhere to set the value; `onDone` fires on release.
+ */
+@Composable
+private fun MiniSlider(
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    accent: Color,
+    onChange: (Float) -> Unit,
+    onDone: () -> Unit,
+) {
+    val current by rememberUpdatedState(onChange)
+    val end by rememberUpdatedState(onDone)
+    fun Modifier.track(): Modifier = pointerInput(range) {
+        val w = size.width.toFloat()
+        fun toFrac(x: Float) =
+            (range.start + (x / w) * (range.endInclusive - range.start))
+                .coerceIn(range.start, range.endInclusive)
+        detectDragGestures(
+            onDragStart = { current(toFrac(it.x)) },
+            onDrag = { change, _ -> change.consume(); current(toFrac(change.position.x)) },
+            onDragEnd = { end() },
+            onDragCancel = { end() },
         )
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .track()
+            .pointerInput(range) {
+                val w = size.width.toFloat()
+                fun toFrac(x: Float) =
+                    (range.start + (x / w) * (range.endInclusive - range.start))
+                        .coerceIn(range.start, range.endInclusive)
+                detectTapGestures { current(toFrac(it.x)); end() }
+            },
+    ) {
+        val frac = ((value - range.start) / (range.endInclusive - range.start))
+            .coerceIn(0f, 1f)
+        Canvas(Modifier.fillMaxSize()) {
+            val cy = size.height / 2
+            val h = 6.dp.toPx()
+            val r = CornerRadius(h / 2, h / 2)
+            drawRoundRect(
+                color = Yozakura.Line.copy(alpha = 0.55f),
+                topLeft = Offset(0f, cy - h / 2),
+                size = Size(size.width, h),
+                cornerRadius = r,
+            )
+            val tw = size.width * frac
+            drawRoundRect(
+                color = accent.copy(alpha = 0.5f),
+                topLeft = Offset(0f, cy - h / 2),
+                size = Size(tw, h),
+                cornerRadius = r,
+            )
+            val tr = 8.dp.toPx()
+            val tx = tw.coerceIn(tr, size.width - tr)
+            drawCircle(color = accent, radius = tr, center = Offset(tx, cy))
+            drawCircle(color = Yozakura.Ink, radius = tr * 0.38f, center = Offset(tx, cy))
+        }
     }
 }
 
 private fun fmtSpeed(s: Float): String =
     if (s == s.toLong().toFloat()) "${s.toLong()}" else "${"%.2f".format(s).trimEnd('0').trimEnd('.')}"
+
+private fun fmtDur(s: Float): String =
+    if (s >= 60f) {
+        val m = (s / 60f).toInt(); val r = (s % 60f).toInt()
+        if (r == 0) "${m}m" else "${m}m ${r}s"
+    } else if (s == s.toLong().toFloat()) "${s.toLong()}s" else "${"%.1f".format(s)}s"
