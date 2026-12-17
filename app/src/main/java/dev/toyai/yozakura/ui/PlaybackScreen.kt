@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -228,26 +230,52 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
 
         Spacer(Modifier.height(18.dp))
 
-        // --------------------------------------------------------------- steps
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            p.steps.forEach { act ->
-                val label = when {
-                    act.startsWith("speed") -> act.removePrefix("speed")
-                    act.startsWith("pattern") -> "P" + act.removePrefix("pattern")
-                    else -> act
-                }
-                Text(
-                    label, color = Yozakura.Soft, fontSize = 11.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Yozakura.Panel)
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                )
-            }
+        // ------------------------------------------------------- step sequence
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "SEQUENCE", color = Yozakura.Dim, fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                if (p.steps.size == 1) "1 step" else "${p.steps.size} steps",
+                color = Yozakura.Dim, fontSize = 10.sp,
+            )
         }
+        Spacer(Modifier.height(8.dp))
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            p.steps.forEach { act -> StepTile(act) }
+        }
+    }
+}
+
+/** One step of the sequence: compact label plus its wave trace. */
+@Composable
+private fun StepTile(action: String) {
+    val label = when {
+        action.startsWith("speed") -> "S" + action.removePrefix("speed")
+        action.startsWith("pattern") -> "P" + action.removePrefix("pattern")
+        else -> action
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Yozakura.Panel)
+            .border(1.dp, Yozakura.Line, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+    ) {
+        Text(
+            label, color = Yozakura.Paper.copy(alpha = 0.9f),
+            fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.width(7.dp))
+        WaveIcon(action, modifier = Modifier.width(30.dp).height(12.dp),
+                 tint = Yozakura.Moon)
     }
 }
 
