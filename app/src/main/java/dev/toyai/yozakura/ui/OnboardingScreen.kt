@@ -56,7 +56,7 @@ fun OnboardingScreen(nav: NavHostController, vm: ChatViewModel) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "A companion that can also move you.\nEverything runs on your own hardware.",
+            "A companion that can also move you.",
             color = Yozakura.Soft, fontSize = 13.sp, textAlign = TextAlign.Center,
             lineHeight = 20.sp,
         )

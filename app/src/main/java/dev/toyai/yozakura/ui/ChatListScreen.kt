@@ -379,7 +379,7 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
             title = { Text("Delete chat?", style = MaterialTheme.typography.titleMedium) },
             text = {
                 Text(
-                    chat.title.orEmpty().ifBlank { chat.character.name },
+                    chat.character.name,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Yozakura.Soft,
                 )
@@ -430,7 +430,7 @@ private fun ChatRow(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        chat.title.orEmpty().ifBlank { chat.character.name },
+                        chat.character.name,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),

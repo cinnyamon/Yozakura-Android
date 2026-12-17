@@ -44,7 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
@@ -112,10 +112,6 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                         .padding(vertical = 4.dp),
                 ) {
                     Text(chat.character.name, style = MaterialTheme.typography.titleMedium)
-                    if (!chat.title.isNullOrBlank()) {
-                        Text(chat.title, style = MaterialTheme.typography.labelMedium,
-                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
                 }
             }
             Spacer(Modifier.width(8.dp))
