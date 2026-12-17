@@ -77,6 +77,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
     var lastFire by remember { mutableStateOf(0L) }
     val trail = remember { mutableStateListOf<TrailPoint>() }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val deviceId by vm.deviceId.collectAsState()
 
     // Bluetooth readiness, re-polled while the screen is open (user may flip BT
     // in system settings and come straight back here).
@@ -171,6 +172,10 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
             }
         }
 
+        if (deviceId == "weibu") {
+            // Weibu / LoveSpouse toys have no lanes: a grid of modes instead.
+            WeibuControls(selected = selected, onToggle = ::toggle)
+        } else {
         // ------------------------------------------------------ speed readout
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
@@ -358,6 +363,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                 }
             }
         }
+        }
 
         Spacer(Modifier.height(12.dp))
 
@@ -388,6 +394,60 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                  fontWeight = FontWeight.Bold, fontSize = 14.sp, letterSpacing = 1.sp)
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Small spaced-out section label above a control group. */
+@Composable
+private fun GroupLabel(text: String) {
+    Text(
+        text, color = Yozakura.Dim, fontSize = 11.sp,
+        fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+}
+
+/**
+ * The Weibu / LoveSpouse control panel: nine vibration modes, five suction
+ * levels and the heater, each tile showing its own wave trace.
+ */
+@Composable
+private fun WeibuControls(selected: String?, onToggle: (String) -> Unit) {
+    @Composable
+    fun tile(modifier: Modifier, action: String, num: String, color: Color) {
+        GridButton(
+            modifier = modifier,
+            big = num,
+            color = color,
+            selected = selected == action,
+            onClick = { onToggle(action) },
+            viz = { m ->
+                WaveIcon(
+                    action = action,
+                    modifier = m.height(32.dp),
+                    tint = if (selected == action) color else Yozakura.Soft,
+                )
+            },
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GroupLabel("VIBRATION")
+        (1..9).chunked(3).forEach { trio ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                trio.forEach { n -> tile(Modifier.weight(1f), "v$n", "$n", Yozakura.Blossom) }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        GroupLabel("SUCTION")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (1..5).forEach { n -> tile(Modifier.weight(1f), "s$n", "$n", Yozakura.Moon) }
+        }
+        Spacer(Modifier.height(4.dp))
+        GroupLabel("HEAT")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            tile(Modifier.weight(1f), "heat_on", "ON", Yozakura.Ember)
+            tile(Modifier.weight(1f), "heat_off", "OFF", Yozakura.Soft)
+        }
     }
 }
 

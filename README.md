@@ -1,40 +1,80 @@
 # Yozakura · Android
 
-Native Kotlin + Jetpack Compose companion app for Yozakura. Chat with the
-companions, watch them answer through a local LLM, and drive the vibration
-toy straight from the phone's own Bluetooth, no PC adapter in the loop.
+An open-source companion app for local AI roleplay that can also drive
+Bluetooth adult toys, straight from the phone. Chat with the companions,
+watch them answer through an LLM running on your own PC, and let them move
+your toy over the phone's own Bluetooth, no cloud, no account, no tracking.
 
-Package `dev.toyai.yozakura`, version 1.4.0, minSdk 26, target/compileSdk 35.
+Package `dev.toyai.yozakura`, minSdk 26, target/compileSdk 35.
+Kotlin + Jetpack Compose, no server-side state on the phone.
+
+## Download
+
+Grab the latest `Yozakura.apk` from the
+[Releases](https://github.com/cinnyamon/Yozakura-Android/releases) page.
+Every `v*` tag builds and publishes an APK automatically. Debug-signed, so it
+installs anywhere without a store.
 
 ## What it does
 
-- **Chats**: multi-chat history with Yae Miko, Sparkle and Chocola, streamed
-  from the backend over SSE. AI narration renders as serif prose in purple
+- **Chats**: multi-chat history with three adult companions, streamed from
+  your backend over SSE. AI narration renders as serif prose in purple
   bubbles; `**bold**` and `*italic*` come through.
-- **Home**: serif wordmark, connection chip, search, pinned chats on top,
-  unread dots, long-press menu (pin, delete), floating new-chat button that
-  hides on scroll down and returns on scroll up.
-- **The Room**: live drag canvas with three speed lanes and a fading trail,
-  a 3x3 grid for the three speeds and patterns 4 to 9, tap a lit cell again to
-  stop it, big STOP bar, and a command history page behind the clock icon.
-- **Direct BLE control**: the toy listens for BLE advertisements, so the phone
+- **The Room**: a live drag canvas with speed lanes and a fading trail, a
+  grid of waveform buttons for every mode, tap a lit cell again to stop it,
+  and a big STOP bar. On Weibu devices the canvas is replaced by a mode grid.
+- **Direct BLE control**: toys listen for BLE advertisements, so the phone
   advertises the command packets itself. If Bluetooth is unavailable the app
-  silently falls back to the backend's `/api/motor` relay. The backend is told
-  (`phone_motor`) not to execute motor tool calls through the PC at all, so
-  every AI-driven movement runs on the phone.
-- **Pattern library**: when the AI creates a pattern (`motor_pattern` tool
-  call), the phone saves it and plays it back over its own Bluetooth, same
-  steps, interval and duration. A Patterns page (music icon in the Room
-  header) lists everything saved: favorite it, replay or stop it, scale the
-  pace with a 0.5x to 2x speed slider, or delete it. Identical requests
-  collapse into one entry.
-- **Setup**: three menus. Connectivity (server URL, status, Bluetooth
-  enable/grant), Appearance (Material You colors from the wallpaper), Test
-  (send one pulse to check the toy).
-- **Material You**: optional wallpaper-derived color scheme on Android 12+,
-  plus a monochrome adaptive icon layer so the launcher icon themes too.
+  falls back to the backend relay. The backend is told (`phone_motor`) not to
+  execute motor tool calls through the PC, so AI-driven movement runs on the
+  phone.
+- **Pattern library**: when the AI creates a pattern, the phone saves it and
+  replays it over its own Bluetooth. Favorite, rename, scrub, loop and change
+  the speed of anything it has ever made, from 0.25x to 4x.
+- **Playback screen**: an oscilloscope view of the pattern with a playhead,
+  a scrubber to jump anywhere, loop, speed, and the full step sequence drawn
+  as wave tiles.
+- **Device support**: pick your toy family in Setup. See below.
+- **Onboarding**: a first-launch walkthrough that gets you from a fresh
+  install to a working local AI in four steps.
+- **Material You**: optional wallpaper-derived color scheme on Android 12+.
 
-## The BLE protocol
+## Supported devices
+
+Switch families under **Setup → Device**.
+
+| Family | Modes | Notes |
+| --- | --- | --- |
+| Original toy | 3 speeds + 6 built-in patterns | MuSe / Galaku / Leten style OEM platform |
+| Weibu · LoveSpouse | 9 vibration + 5 suction + heat | Generic LoveSpouse-family toys |
+
+The Weibu packets are encoded the same way the open-source
+[love-spouse-controller](https://github.com/hirusha-adi/love-spouse-controller)
+does (RF-style preamble, CRC-16, LFSR scrambling), with attribution in
+`data/WeibuEncoder.kt`. Those firmwares have not all been verified against
+real hardware: if a mode does nothing on your device, it simply is not
+implemented in its firmware. When the prefix family is set to **Auto**,
+Yozakura cycles through all five known Weibu prefixes until one responds.
+
+More device families are welcome: add a profile in `data/Devices.kt` and the
+encoder branch in `data/ToyBle.kt`.
+
+## Setting up a local AI
+
+1. **Run a model on your PC.** Install [LM Studio](https://lmstudio.ai) or
+   [llama.cpp](https://github.com/ggml-org/llama.cpp) and load any
+   open-weight instruct model that supports tool calling (a Qwen model works
+   well). llama.cpp: `llama-server -m model.gguf --host 0.0.0.0 --port 8080`.
+2. **Run the Yozakura backend.** It lives in the companion repository with
+   the web client. Point it at your model server and start it on port 8000.
+3. **Connect the phone.** Setup → Connectivity → your PC's LAN address,
+   e.g. `http://192.168.1.x:8000`. Allow the port through your firewall.
+4. **Pick your device** under Setup → Device and allow Bluetooth.
+
+Everything stays on your LAN. The app stores chats and patterns locally and
+talks only to the server you point it at.
+
+## The BLE protocol (original toy)
 
 The toy is a passive receiver: it executes any advertisement whose
 manufacturer data starts with its identity prefix.
@@ -52,39 +92,25 @@ payload     6d b6 43 ce 97 fe 42 7c  +  3-byte command
 
 `data/ToyBle.kt` builds and advertises these packets: one pulse per command,
 kept live ~260ms so the radio actually emits it, LOW_LATENCY mode, high tx
-power. Commands fired in quick succession coalesce, so the toy reacts to where
-the finger ended up, not to every lane crossed.
+power. Commands fired in quick succession coalesce.
 
 Permissions: `BLUETOOTH_ADVERTISE` and `BLUETOOTH_CONNECT` on Android 12+
 (requested at runtime from Setup), legacy Bluetooth permissions capped at
 SDK 30.
 
-## Backend
-
-The app talks to a Yozakura backend (see the controller repo). Default URL is
-the emulator alias `http://10.0.2.2:8000`; on a real phone set your PC's LAN
-address in Setup, e.g. `http://192.168.1.x:8000`. The URL persists in app
-preferences, so reinstalling over an existing install keeps it.
-
-Avatars are fetched from the backend and cached by Coil.
-
-## Build and install
+## Build from source
 
 ```sh
 ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-A copy of the latest debug APK is kept at `output/Yozakura.apk` for sideloading.
-
 Requirements: JDK 17+, Android SDK 35. Kotlin 2.0.21; the Lucide icon pack is
 pinned to 1.1.0 because 2.x needs a newer Kotlin stdlib than this project
-uses. Icons are `Lucide.<Name>` ImageVector properties, not drawables.
+uses.
 
-## Notes
+## License
 
-- No em dashes in UI copy, and text is kept minimal by design.
-- The design direction is "Night Sakura": plum ink palette, blossom accent,
-  lantern amber, moon violet, jade. The mockup that started it all is
-  `public/android.html` in the controller repo.
-- `output/` and `build/` artifacts are gitignored.
+MIT, see [LICENSE](LICENSE). Portions of the Weibu advertisement encoder are
+derived from love-spouse-controller, copyright (c) 2026 Hirusha Adikari, MIT
+licensed; attribution lives in `data/WeibuEncoder.kt`.

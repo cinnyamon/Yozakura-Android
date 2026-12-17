@@ -34,6 +34,24 @@ object ToyBle {
     /** OEM identity prefix inside the manufacturer payload. */
     private val ID = hex("6db643ce97fe427c")
 
+    /**
+     * Weibu / LoveSpouse device prefixes. Index -1 in [weibuPrefix] cycles
+     * through all of them so an unknown device family still hears the command.
+     */
+    private val WEIBU_PREFIXES = listOf(
+        hex("77624d5345"), // wbMSE
+        hex("7762162343"), // wb#C
+        hex("776238a545"), // wb8a5E
+        hex("776296e533"), // wb96e5
+        hex("7762eb67c5"), // wbeb67
+    )
+    private val WEIBU_SERVICE = android.os.ParcelUuid(
+        java.util.UUID.fromString("0000ae8f-0000-1000-8000-00805f9b34fb"),
+    )
+
+    /** -1 cycles every known prefix; 0..4 targets one family. */
+    var weibuPrefix: Int = -1
+
     /** Same command bytes as /usr/local/bin/toyctl on the PC. */
     private val COMMANDS = mapOf(
         "speed1" to hex("e49c6c"),
@@ -96,23 +114,66 @@ object ToyBle {
      * no permission, advertise failed) and the caller should fall back.
      */
     suspend fun send(context: Context, action: String): Boolean = lock.withLock {
-        val cmd = COMMANDS[action] ?: return@withLock false
-        val adapter = adapter(context) ?: return@withLock false
-        if (!adapter.isEnabled) return@withLock false
-        val advertiser = adapter.bluetoothLeAdvertiser ?: return@withLock false
+        val cmd = COMMANDS[action]
+        if (cmd != null) return@withLock sendClassic(context, cmd)
+        // Not a classic action: try the Weibu / LoveSpouse protocol.
+        val byte = Devices.weibuCommand(action) ?: return@withLock false
+        sendWeibu(context, byte)
+    }
+
+    /** The original MuSe-style packet: identity prefix plus 3-byte command. */
+    private suspend fun sendClassic(context: Context, cmd: ByteArray): Boolean {
         val data = AdvertiseData.Builder()
             .addManufacturerData(COMPANY_ID, ID + cmd)
             .setIncludeDeviceName(false)
             .build()
+        return advertise(context, data)
+    }
+
+    /**
+     * The Weibu / LoveSpouse packet: the command byte wrapped in the RF-style
+     * encoder, addressed under one of the known device prefixes. When the
+     * prefix is unset the app cycles through all families until one responds.
+     */
+    private var weibuRotate = 0
+    private val WEIBU_ADDRESS = hex("112233445566")
+
+    private suspend fun sendWeibu(context: Context, commandByte: Int): Boolean {
+        val prefixes = WEIBU_PREFIXES
+        val prefix = if (weibuPrefix in prefixes.indices) {
+            listOf(prefixes[weibuPrefix])
+        } else {
+            // Cycle: try every family, newest attempt first.
+            val i = weibuRotate++ % prefixes.size
+            listOf(prefixes[i])
+        }
+        var ok = false
+        for (p in prefix) {
+            val payload = WeibuEncoder.encode(p + WEIBU_ADDRESS, commandByte)
+            val data = AdvertiseData.Builder()
+                .addManufacturerData(COMPANY_ID, payload)
+                .addServiceUuid(WEIBU_SERVICE)
+                .setIncludeDeviceName(false)
+                .build()
+            if (advertise(context, data)) ok = true
+        }
+        return ok
+    }
+
+    /** Shared advertise-once machinery for both packet shapes. */
+    private suspend fun advertise(context: Context, data: AdvertiseData): Boolean {
+        val adapter = adapter(context) ?: return false
+        if (!adapter.isEnabled) return false
+        val advertiser = adapter.bluetoothLeAdvertiser ?: return false
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
             .setTimeout(0) // we stop it ourselves after the pulse
             .build()
         repeat(REPEATS) {
-            if (!pulse(advertiser, settings, data)) return@withLock false
+            if (!pulse(advertiser, settings, data)) return false
         }
-        true
+        return true
     }
 
     /**

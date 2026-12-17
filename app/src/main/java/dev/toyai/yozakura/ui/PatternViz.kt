@@ -25,10 +25,35 @@ private fun ramp(from: Float, to: Float, ms: Long) = WaveSeg(from, to, ms)
 private fun pulse(level: Float, onMs: Long, offMs: Long) = listOf(sq(level, onMs), sq(0.04f, offMs))
 
 /**
+ * Weibu / LoveSpouse shapes: vibration modes as rising steps, suction as a
+ * pulse train that quickens with level, heat as a slow warm ramp. Returns null
+ * for actions belonging to another device family.
+ */
+private fun weibuWave(action: String, compact: Boolean): List<WaveSeg>? {
+    if (action == "heat_on") return listOf(ramp(0.1f, 0.9f, 4000))
+    if (action == "heat_off") return listOf(sq(0.04f, 1000))
+    if (action.length != 2) return null
+    return when (action[0]) {
+        'v' -> {
+            val lvl = ((action[1].digitToIntOrNull() ?: 1) / 9f).coerceIn(0.15f, 1f)
+            listOf(sq(lvl, 1000))
+        }
+        's' -> {
+            val lvl = (action[1].digitToIntOrNull() ?: 1).coerceIn(1, 5)
+            val n = if (compact) 2 else lvl + 1
+            val level = (0.3f + lvl * 0.14f).coerceAtMost(1f)
+            List(n) { pulse(level, (180 + lvl * 110).toLong(), (620 - lvl * 90).toLong()) }.flatten()
+        }
+        else -> null
+    }
+}
+
+/**
  * The shape of one action. `compact` drops detail so the shape still reads at
  * icon size (a few cycles instead of dozens).
  */
-fun waveFor(action: String, compact: Boolean = false): List<WaveSeg> = when (action) {
+fun waveFor(action: String, compact: Boolean = false): List<WaveSeg> =
+    weibuWave(action, compact) ?: when (action) {
     "speed1" -> listOf(sq(0.35f, 1000))
     "speed2" -> listOf(sq(0.65f, 1000))
     "speed3" -> listOf(sq(1f, 1000))

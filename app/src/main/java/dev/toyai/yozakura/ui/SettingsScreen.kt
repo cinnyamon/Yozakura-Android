@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,12 +54,13 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Bluetooth
 import com.composables.icons.lucide.BluetoothConnected
 import com.composables.icons.lucide.BluetoothOff
+import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
 import dev.toyai.yozakura.data.ToyBle
 import kotlinx.coroutines.launch
 
 /**
- * Setup, kept to three quiet menus: Connectivity, Appearance, Test.
+ * Setup, kept to four quiet menus: Connectivity, Device, Appearance, Test.
  * Bluetooth status re-reads from a system broadcast, so turning Bluetooth on
  * from the dialog updates the card without restarting the app.
  */
@@ -86,12 +91,105 @@ fun SettingsScreen(vm: ChatViewModel) {
 
         ConnectivityCard(vm, url, { url = it }, btTick, { btTick++ }, health)
         Spacer(Modifier.height(14.dp))
+        DeviceCard(vm)
+        Spacer(Modifier.height(14.dp))
         AppearanceCard(vm)
         Spacer(Modifier.height(14.dp))
         TestCard()
         Spacer(Modifier.height(20.dp))
     }
 }
+/** Which toy family this phone drives, and (for Weibu) which prefix family. */
+@Composable
+private fun DeviceCard(vm: ChatViewModel) {
+    val deviceId by vm.deviceId.collectAsState()
+    val prefix by vm.weibuPrefix.collectAsState()
+    val familyNames = listOf("wbMSE", "wb#C", "wb8a5E", "wb96e5", "wbeb67")
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .padding(16.dp),
+    ) {
+        Column {
+            Text("Device", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(10.dp))
+
+            dev.toyai.yozakura.data.Devices.ALL.forEach { profile ->
+                val selected = deviceId == profile.id
+                val shape = RoundedCornerShape(12.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(if (selected) Yozakura.Blossom.copy(alpha = 0.10f) else Yozakura.Panel)
+                        .border(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) Yozakura.Blossom else Yozakura.Line,
+                            shape = shape,
+                        )
+                        .clickable { vm.setDevice(profile.id) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(profile.name, color = Yozakura.Paper,
+                             fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(profile.blurb, color = Yozakura.Dim, fontSize = 11.sp)
+                    }
+                    if (selected) {
+                        Icon(Lucide.Check, contentDescription = null,
+                             tint = Yozakura.Blossom, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
+            if (deviceId == "weibu") {
+                Text("Prefix family", color = Yozakura.Dim, fontSize = 11.sp,
+                     fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    val chipShape = RoundedCornerShape(9.dp)
+                    @Composable
+                    fun chip(label: String, on: Boolean, onClick: () -> Unit) {
+                        Text(
+                            label,
+                            color = if (on) Yozakura.Blossom else Yozakura.Soft,
+                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(chipShape)
+                                .background(if (on) Yozakura.Blossom.copy(alpha = 0.12f) else Yozakura.Panel)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (on) Yozakura.Blossom else Yozakura.Line,
+                                    chipShape,
+                                )
+                                .clickable(onClick = onClick)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                    chip("Auto", prefix == -1) { vm.setWeibuPrefix(-1) }
+                    familyNames.forEachIndexed { i, name ->
+                        chip(name, prefix == i) { vm.setWeibuPrefix(i) }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Not sure? Keep Auto: Yozakura tries every known family " +
+                        "until one responds.",
+                    color = Yozakura.Dim, fontSize = 11.sp,
+                )
+            }
+        }
+    }
+}
+
 /** Server URL, connection status, and the Bluetooth controls. */
 @Composable
 private fun ConnectivityCard(

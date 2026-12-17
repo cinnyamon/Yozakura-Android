@@ -46,6 +46,12 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     /** Material You toggle; observable so the theme reacts live. */
     val dynamicColors = MutableStateFlow(false)
 
+    /** Selected toy family; observable so the Room re-renders its controls. */
+    val deviceId = MutableStateFlow("classic")
+
+    /** Weibu prefix targeting: -1 cycles all families, 0..4 pin one. */
+    val weibuPrefix = MutableStateFlow(-1)
+
     /** Pinned chat ids; observable so the list re-sorts instantly. */
     val pinned = MutableStateFlow<Set<String>>(emptySet())
 
@@ -55,6 +61,17 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     fun setDynamicColors(on: Boolean) {
         settings.dynamicColors = on
         dynamicColors.value = on
+    }
+
+    fun setDevice(id: String) {
+        settings.deviceId = id
+        deviceId.value = id
+    }
+
+    fun setWeibuPrefix(index: Int) {
+        settings.weibuPrefix = index
+        weibuPrefix.value = index
+        dev.toyai.yozakura.data.ToyBle.weibuPrefix = index
     }
 
     fun togglePin(chatId: String) {
@@ -82,6 +99,9 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         api.baseUrl = settings.baseUrl
         dynamicColors.value = settings.dynamicColors
         pinned.value = settings.pinnedIds()
+        deviceId.value = settings.deviceId
+        weibuPrefix.value = settings.weibuPrefix
+        dev.toyai.yozakura.data.ToyBle.weibuPrefix = settings.weibuPrefix
         error.value = null
         viewModelScope.launch {
             // The very first request after a cold start can race a not-yet-warm
@@ -169,6 +189,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             message = text,
             model = null,
             phoneMotor = true,
+            device = settings.deviceId.takeIf { it != "classic" },
             onEvent = { event: JsonObject ->
                 when (event["type"]?.jsonPrimitive?.content) {
                     "text" -> {

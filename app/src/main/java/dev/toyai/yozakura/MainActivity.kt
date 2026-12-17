@@ -43,6 +43,7 @@ import dev.toyai.yozakura.ui.ChatScreen
 import dev.toyai.yozakura.ui.ChatViewModel
 import dev.toyai.yozakura.ui.DashboardScreen
 import dev.toyai.yozakura.ui.LogScreen
+import dev.toyai.yozakura.ui.OnboardingScreen
 import dev.toyai.yozakura.ui.PatternsScreen
 import dev.toyai.yozakura.ui.PlaybackScreen
 import dev.toyai.yozakura.ui.SettingsScreen
@@ -75,6 +76,8 @@ private val tabs = listOf(
 fun YozakuraApp(vm: ChatViewModel) {
     val nav = rememberNavController()
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.init() }
+    // First launch shows the walkthrough; everyone else lands on their chats.
+    val start = if (vm.settings.onboarded) "chats" else "onboarding"
 
     val backStack by nav.currentBackStackEntryAsState()
     val showBar = tabs.any { it.route == backStack?.destination?.route }
@@ -121,7 +124,7 @@ fun YozakuraApp(vm: ChatViewModel) {
     ) { padding ->
         NavHost(
             navController = nav,
-            startDestination = "chats",
+            startDestination = start,
             modifier = Modifier.padding(padding),
             // Quick, springy cross-fade with a hint of travel: the app should
             // feel instant, not like a page load.
@@ -135,6 +138,7 @@ fun YozakuraApp(vm: ChatViewModel) {
                 fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { it / 20 }
             },
         ) {
+            composable("onboarding") { OnboardingScreen(nav, vm) }
             composable("chats") { ChatListScreen(nav, vm) }
             composable("chat/{chatId}") { entry ->
                 ChatScreen(nav, vm, entry.arguments?.getString("chatId") ?: "")

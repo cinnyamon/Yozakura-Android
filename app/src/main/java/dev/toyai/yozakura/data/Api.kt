@@ -131,6 +131,7 @@ class ApiClient {
         message: String,
         model: String?,
         phoneMotor: Boolean = false,
+        device: String? = null,
         onEvent: (JsonObject) -> Unit,
         onDone: (String?) -> Unit,
     ): Job = scope.launch(Dispatchers.IO) {
@@ -143,6 +144,9 @@ class ApiClient {
                 // The phone executes motor tool calls over its own Bluetooth;
                 // the backend only tells the model what happened.
                 put("phone_motor", kotlinx.serialization.json.JsonPrimitive(phoneMotor))
+                // Which toy family this phone drives, so the model uses its
+                // action vocabulary (v1-9, s1-5 for Weibu / LoveSpouse toys).
+                device?.let { put("device", kotlinx.serialization.json.JsonPrimitive(it)) }
             }.toString()
             val request = Request.Builder()
                 .url("$baseUrl/api/chat/stream")
