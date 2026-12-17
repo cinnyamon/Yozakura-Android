@@ -9,7 +9,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -21,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.composables.icons.lucide.Gauge
@@ -39,6 +44,7 @@ import dev.toyai.yozakura.ui.ChatViewModel
 import dev.toyai.yozakura.ui.DashboardScreen
 import dev.toyai.yozakura.ui.LogScreen
 import dev.toyai.yozakura.ui.PatternsScreen
+import dev.toyai.yozakura.ui.PlaybackScreen
 import dev.toyai.yozakura.ui.SettingsScreen
 import dev.toyai.yozakura.ui.Yozakura
 import dev.toyai.yozakura.ui.YozakuraTheme
@@ -77,7 +83,15 @@ fun YozakuraApp(vm: ChatViewModel) {
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (showBar) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                // Extend the bar's surface all the way under the system
+                // gesture pill instead of leaving a bare gap at the bottom.
+                NavigationBar(
+                    containerColor = Color.Transparent,
+                    windowInsets = WindowInsets(0),
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.surface)
+                        .windowInsetsPadding(WindowInsets.navigationBars),
+                ) {
                     tabs.forEach { tab ->
                         val selected = backStack?.destination?.hierarchy
                             ?.any { it.route == tab.route } == true
@@ -128,6 +142,9 @@ fun YozakuraApp(vm: ChatViewModel) {
             composable("dashboard") { DashboardScreen(nav, vm) }
             composable("log") { LogScreen(nav, vm) }
             composable("patterns") { PatternsScreen(nav, vm) }
+            composable("playback/{patternId}") { entry ->
+                PlaybackScreen(nav, vm, entry.arguments?.getString("patternId") ?: "")
+            }
             composable("settings") { SettingsScreen(vm) }
         }
     }

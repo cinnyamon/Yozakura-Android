@@ -88,7 +88,7 @@ class PatternLibrary(context: Context) {
     }
 
     fun setSpeed(id: String, speed: Float) {
-        val clamped = speed.coerceIn(0.5f, 2.0f)
+        val clamped = speed.coerceIn(0.25f, 4.0f)
         persist(all().map { if (it.id == id) it.copy(speed = clamped) else it })
     }
 }

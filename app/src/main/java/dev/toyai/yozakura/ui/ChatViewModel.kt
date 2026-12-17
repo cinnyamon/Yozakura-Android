@@ -339,6 +339,9 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     /** Id of the pattern currently playing, null when idle. */
     val playingPatternId = MutableStateFlow<String?>(null)
 
+    /** Playback position 0..1 of the running pattern, for the scrubber. */
+    val patternHead = MutableStateFlow(0f)
+
     private var patternJob: Job? = null
 
     fun refreshPatterns() {
@@ -376,37 +379,33 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
     /**
      * Play a saved pattern on the phone's own Bluetooth: cycle steps at the
-     * saved interval scaled by the user's speed multiplier, then stop.
-     * Tapping play on the already-playing pattern stops it.
+     * saved interval scaled by the speed multiplier, then stop.
+     * `fromFrac` seeks into the timeline, `loop` restarts at the end instead
+     * of stopping, `speed` scales every interval (0.25 to 4).
      */
-    fun playPattern(p: SavedPattern) {
-        if (playingPatternId.value == p.id) {
-            stopPattern()
-            return
-        }
+    fun playPattern(p: SavedPattern, fromFrac: Float = 0f, loop: Boolean = false,
+                    speed: Float = 1f) {
         patternJob?.cancel()
+        val sp = speed.coerceIn(0.25f, 4f)
         playingPatternId.value = p.id
         patternJob = viewModelScope.launch {
             val seq = if (p.randomOrder) p.steps.shuffled() else p.steps
-            val speed = p.speed.coerceIn(0.5f, 2.0f)
-            val endAt = System.currentTimeMillis() + (p.durationMs / speed).toLong()
-            var i = 0
-            while (isActive && System.currentTimeMillis() < endAt) {
-                dispatchMotor(seq[i % seq.size])
-                // Jitter between interval and max_interval when configured,
-                // so long patterns do not feel metronomic.
-                val waitMs = if (p.maxIntervalMs > p.intervalMs && p.randomOrder) {
-                    val lo = p.intervalMs
-                    val hi = p.maxIntervalMs
-                    lo + (Math.random() * (hi - lo)).toLong()
-                } else {
-                    p.intervalMs
+            val effInterval = (p.intervalMs / sp).toLong().coerceAtLeast(50L)
+            val totalMs = (p.durationMs / sp).toLong().coerceAtLeast(effInterval)
+            var elapsed = (fromFrac.coerceIn(0f, 1f) * totalMs).toLong()
+            while (isActive) {
+                if (elapsed >= totalMs) {
+                    if (loop) elapsed = 0 else break
                 }
-                i++
-                delay((waitMs / speed).toLong().coerceAtLeast(100L))
+                val idx = (elapsed / effInterval).toInt() % seq.size
+                dispatchMotor(seq[idx])
+                patternHead.value = elapsed.toFloat() / totalMs
+                delay(effInterval)
+                elapsed += effInterval
             }
             if (playingPatternId.value == p.id) {
                 playingPatternId.value = null
+                patternHead.value = 0f
                 dispatchMotor("off")
             }
         }

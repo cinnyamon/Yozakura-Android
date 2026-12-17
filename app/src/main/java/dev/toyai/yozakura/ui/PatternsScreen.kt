@@ -1,6 +1,7 @@
 package dev.toyai.yozakura.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +80,7 @@ fun PatternsScreen(nav: NavHostController, vm: ChatViewModel) {
                 PatternCard(
                     p = p,
                     playing = playingId == p.id,
+                    onOpen = { nav.navigate("playback/${p.id}") },
                     onToggleFavorite = { vm.toggleFavorite(p.id) },
                     onPlay = { vm.playPattern(p) },
                     onStop = { vm.stopPattern() },
@@ -95,6 +97,7 @@ fun PatternsScreen(nav: NavHostController, vm: ChatViewModel) {
 private fun PatternCard(
     p: SavedPattern,
     playing: Boolean,
+    onOpen: () -> Unit,
     onToggleFavorite: () -> Unit,
     onPlay: () -> Unit,
     onStop: () -> Unit,
@@ -105,6 +108,7 @@ private fun PatternCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
+            .clickable { onOpen() }
             .background(
                 if (playing) Yozakura.Grape.copy(alpha = 0.5f)
                 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
@@ -169,8 +173,8 @@ private fun PatternCard(
                 Slider(
                     value = p.speed,
                     onValueChange = onSpeed,
-                    valueRange = 0.5f..2.0f,
-                    steps = 2,
+                    valueRange = 0.25f..4f,
+                    steps = 14,
                     colors = SliderDefaults.colors(
                         thumbColor = Yozakura.Blossom,
                         activeTrackColor = Yozakura.Blossom,

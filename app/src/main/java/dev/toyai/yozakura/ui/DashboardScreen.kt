@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -322,10 +323,16 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                     GridButton(
                         modifier = Modifier.weight(1f),
                         big = lane.num,
-                        small = "speed",
                         color = lane.color,
                         selected = selected == lane.action,
                         onClick = { toggle(lane.action) },
+                        viz = { m ->
+                            WaveIcon(
+                                action = lane.action,
+                                modifier = m.height(36.dp),
+                                tint = if (selected == lane.action) lane.color else Yozakura.Soft,
+                            )
+                        },
                     )
                 }
             }
@@ -336,10 +343,16 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                         GridButton(
                             modifier = Modifier.weight(1f),
                             big = "P${rowIndex * 3 + i + 4}",
-                            small = "pattern",
                             color = Yozakura.Moon,
                             selected = selected == p,
                             onClick = { toggle(p) },
+                            viz = { m ->
+                                WaveIcon(
+                                    action = p,
+                                    modifier = m.height(36.dp),
+                                    tint = if (selected == p) Yozakura.Moon else Yozakura.Soft,
+                                )
+                            },
                         )
                     }
                 }
@@ -378,17 +391,20 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
     }
 }
 
-/** One big cell of the command grid: prominent value + quiet caption. */
+/**
+ * One cell of the command grid: the waveform itself is the star, with just a
+ * small number tucked in the corner to name it.
+ */
 @Composable
 private fun GridButton(
     modifier: Modifier,
     big: String,
-    small: String,
     color: Color,
     selected: Boolean,
     onClick: () -> Unit,
+    viz: @Composable (Modifier) -> Unit = {},
 ) {
-    val shape = MaterialTheme.shapes.medium
+    val shape = RoundedCornerShape(18.dp)
     val haptics = LocalHapticFeedback.current
     var pressed by remember { mutableStateOf(false) }
     val scale by androidx.compose.animation.core.animateFloatAsState(
@@ -396,11 +412,9 @@ private fun GridButton(
         animationSpec = androidx.compose.animation.core.tween(110),
         label = "press",
     )
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    Box(
         modifier = modifier
-            .height(68.dp)
+            .height(76.dp)
             .clip(shape)
             .background(if (selected) color.copy(alpha = 0.18f) else Yozakura.Panel)
             .border(
@@ -426,10 +440,18 @@ private fun GridButton(
                 )
             },
     ) {
-        Text(big, color = if (selected) color else Yozakura.Paper.copy(alpha = 0.9f),
-             fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp)
-        Text(small, color = if (selected) color.copy(alpha = 0.8f) else Yozakura.Dim,
-             fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+        viz(
+            Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+        )
+        Text(
+            big,
+            color = if (selected) color else Yozakura.Dim,
+            fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 7.dp),
+        )
     }
 }
 

@@ -1,7 +1,9 @@
 package dev.toyai.yozakura.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -45,8 +49,12 @@ import androidx.navigation.NavHostController
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Send
+import com.composables.icons.lucide.Zap
 import dev.toyai.yozakura.data.Message
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 @Composable
 fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
@@ -255,28 +263,97 @@ private fun AssistantBubble(text: String, name: String, characterId: String, ava
     }
 }
 
+/**
+ * A tool call rendered as pure design: just the waveform of what the AI
+ * built. All the text lives in the long-press details dialog, so the chat
+ * stays quiet and visual.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ToolBubble(msg: Message) {
+    val args = remember(msg.args) {
+        runCatching {
+            kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                .parseToJsonElement(msg.args ?: "{}").jsonObject
+        }.getOrNull()
+    }
+    val isPattern = msg.name == "motor_pattern"
+    val steps = args?.get("steps")?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
+    val intervalMs = (args?.get("interval_seconds")?.jsonPrimitive?.content
+        ?.toFloatOrNull() ?: 1f) * 1000f
+    val durationMs = (args?.get("duration_seconds")?.jsonPrimitive?.content
+        ?.toFloatOrNull() ?: 0f) * 1000f
+    val randomOrder = args?.get("random_order")?.jsonPrimitive?.content == "true"
+
+    val segs = remember(msg.args) {
+        if (isPattern && steps.isNotEmpty()) {
+            timelineFor(steps, intervalMs.toLong(),
+                        durationMs.toLong().coerceAtLeast(intervalMs.toLong()))
+        } else {
+            val action = args?.get("action")?.jsonPrimitive?.content
+                ?: msg.commands.firstOrNull()?.substringAfterLast(' ')
+            waveFor(action ?: "off")
+        }
+    }
+    var details by remember(msg.args) { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 40.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .background(Yozakura.Panel.copy(alpha = 0.55f))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .clip(RoundedCornerShape(20.dp))
+            .background(Yozakura.Grape.copy(alpha = 0.55f))
+            .combinedClickable(onClick = {}, onLongClick = { details = true })
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Column {
-            Text("motor · ${msg.name ?: "action"}", style = MaterialTheme.typography.labelMedium,
-                 color = Yozakura.Lantern)
-            msg.commands.forEach {
-                Text(it.substringAfterLast(' '), style = MaterialTheme.typography.labelMedium,
-                     color = Yozakura.Jade, fontFamily = FontFamily.Monospace)
-            }
-            msg.result?.let {
-                Text(if (msg.commands.isEmpty()) "running…" else it,
-                     style = MaterialTheme.typography.labelMedium,
-                     color = if (msg.result == null) Yozakura.Dim else Yozakura.Dim)
-            }
+            Icon(Lucide.Zap, contentDescription = null, tint = Yozakura.Lantern,
+                 modifier = Modifier.size(13.dp))
+            Spacer(Modifier.height(8.dp))
+            WaveformView(
+                segs = segs,
+                progress = null,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                tint = if (isPattern) Yozakura.Blossom else Yozakura.Jade,
+            )
         }
     }
+
+    if (details) {
+        AlertDialog(
+            onDismissRequest = { details = false },
+            title = { Text(if (isPattern) "Pattern" else "Motor") },
+            text = {
+                Column {
+                    if (isPattern) {
+                        Text(steps.joinToString(", "), style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "every ${fmtDur(intervalMs / 1000f)}" +
+                                (if (durationMs > 0) " · ${fmtDur(durationMs / 1000f)}" else "") +
+                                (if (randomOrder) " · random order" else ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Yozakura.Dim,
+                        )
+                    } else {
+                        val action = args?.get("action")?.jsonPrimitive?.content
+                            ?: msg.commands.firstOrNull()?.substringAfterLast(' ')
+                        Text(action ?: "unknown", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    msg.result?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = Yozakura.Dim)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { details = false }) { Text("Close") }
+            },
+        )
+    }
 }
+
+private fun fmtDur(s: Float): String =
+    if (s >= 60f) {
+        val m = (s / 60f).toInt(); val r = (s % 60f).toInt()
+        if (r == 0) "${m}m" else "${m}m ${r}s"
+    } else if (s == s.toLong().toFloat()) "${s.toLong()}s" else "${"%.1f".format(s)}s"
