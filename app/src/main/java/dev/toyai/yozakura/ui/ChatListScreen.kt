@@ -212,7 +212,7 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
     val visible = chats
         .filter {
             query.isBlank() ||
-                it.title.contains(query, true) || it.character.name.contains(query, true)
+                (it.title ?: "").contains(query, true) || it.character.name.contains(query, true)
         }
         .sortedWith(
             compareByDescending<ChatInfo> { it.id in pinned }
@@ -379,7 +379,7 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
             title = { Text("Delete chat?", style = MaterialTheme.typography.titleMedium) },
             text = {
                 Text(
-                    chat.title.ifBlank { chat.character.name },
+                    chat.title.orEmpty().ifBlank { chat.character.name },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Yozakura.Soft,
                 )
@@ -430,7 +430,7 @@ private fun ChatRow(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        chat.title.ifBlank { chat.character.name },
+                        chat.title.orEmpty().ifBlank { chat.character.name },
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),

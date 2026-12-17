@@ -22,7 +22,7 @@ installs anywhere without a store.
   bubbles; `**bold**` and `*italic*` come through.
 - **The Room**: a live drag canvas with speed lanes and a fading trail, a
   grid of waveform buttons for every mode, tap a lit cell again to stop it,
-  and a big STOP bar. On Weibu devices the canvas is replaced by a mode grid.
+  and a big STOP bar. On LoveSpouse devices the canvas is replaced by a mode grid.
 - **Direct BLE control**: toys listen for BLE advertisements, so the phone
   advertises the command packets itself. If Bluetooth is unavailable the app
   falls back to the backend relay. The backend is told (`phone_motor`) not to
@@ -46,15 +46,15 @@ Switch families under **Setup → Device**.
 | Family | Modes | Notes |
 | --- | --- | --- |
 | Original toy | 3 speeds + 6 built-in patterns | MuSe / Galaku / Leten style OEM platform |
-| Weibu · LoveSpouse | 9 vibration + 5 suction + heat | Generic LoveSpouse-family toys |
+| LoveSpouse | 9 vibration + 5 suction + heat | Generic LoveSpouse-family toys |
 
-The Weibu packets are encoded the same way the open-source
+The LoveSpouse packets are encoded the same way the open-source
 [love-spouse-controller](https://github.com/hirusha-adi/love-spouse-controller)
 does (RF-style preamble, CRC-16, LFSR scrambling), with attribution in
-`data/WeibuEncoder.kt`. Those firmwares have not all been verified against
+`data/LoveSpouseEncoder.kt`. Those firmwares have not all been verified against
 real hardware: if a mode does nothing on your device, it simply is not
 implemented in its firmware. When the prefix family is set to **Auto**,
-Yozakura cycles through all five known Weibu prefixes until one responds.
+Yozakura cycles through all five known LoveSpouse prefixes until one responds.
 
 More device families are welcome: add a profile in `data/Devices.kt` and the
 encoder branch in `data/ToyBle.kt`.
@@ -111,6 +111,6 @@ uses.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Portions of the Weibu advertisement encoder are
+MIT, see [LICENSE](LICENSE). Portions of the LoveSpouse advertisement encoder are
 derived from love-spouse-controller, copyright (c) 2026 Hirusha Adikari, MIT
-licensed; attribution lives in `data/WeibuEncoder.kt`.
+licensed; attribution lives in `data/LoveSpouseEncoder.kt`.

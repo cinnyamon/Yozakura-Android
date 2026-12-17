@@ -31,7 +31,7 @@ data class CharacterInfo(
 @Serializable
 data class ChatInfo(
     val id: String,
-    val title: String,
+    val title: String? = null,
     @SerialName("created_at") val createdAt: Double = 0.0,
     @SerialName("updated_at") val updatedAt: Double = 0.0,
     val character: CharacterInfo,
@@ -145,7 +145,7 @@ class ApiClient {
                 // the backend only tells the model what happened.
                 put("phone_motor", kotlinx.serialization.json.JsonPrimitive(phoneMotor))
                 // Which toy family this phone drives, so the model uses its
-                // action vocabulary (v1-9, s1-5 for Weibu / LoveSpouse toys).
+                // action vocabulary (v1-9, s1-5 for LoveSpouse toys).
                 device?.let { put("device", kotlinx.serialization.json.JsonPrimitive(it)) }
             }.toString()
             val request = Request.Builder()

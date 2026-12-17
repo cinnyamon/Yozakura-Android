@@ -75,6 +75,7 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
 
     val playing = playingId == p.id
     var startFrac by remember { mutableStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
     var loop by remember { mutableStateOf(false) }
     var speed by remember { mutableStateOf(p.speed) }
     val segs = remember(p.id) {
@@ -128,12 +129,29 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
 
         // ------------------------------------------------------------ scrubber
         Spacer(Modifier.height(10.dp))
+        // Elapsed vs total, in real (speed-scaled) time, above the bar.
+        val totalRealMs = (p.durationMs / speed).toLong().coerceAtLeast(1L)
+        val elapsedMs = ((if (playing) head else startFrac) * totalRealMs).toLong()
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                fmtDur(elapsedMs / 1000f), color = Yozakura.Soft,
+                fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                fmtDur(totalRealMs / 1000f), color = Yozakura.Dim, fontSize = 11.sp,
+            )
+        }
+        Spacer(Modifier.height(2.dp))
         MiniSlider(
-            value = startFrac,
+            value = if (playing && !dragging) head else startFrac,
             range = 0f..1f,
             accent = Yozakura.Blossom,
-            onChange = { startFrac = it },
-            onDone = { if (playing) vm.playPattern(p, startFrac, loop, speed) },
+            onChange = { dragging = true; startFrac = it },
+            onDone = {
+                dragging = false
+                if (playing) vm.playPattern(p, startFrac, loop, speed)
+            },
         )
         Text(
             if (playing) if (loop) "playing · looping" else "playing"

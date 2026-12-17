@@ -4,12 +4,12 @@
 package dev.toyai.yozakura.data
 
 /**
- * The Weibu / LoveSpouse IoT advertisement encoder: a device prefix and a one
+ * The LoveSpouse IoT advertisement encoder: a device prefix and a one
  * byte command are wrapped in a preamble, bit-reversed, CRC-16 protected and
  * passed through two LFSR scrambling passes. The toy listens for exactly this
  * shape inside a BLE manufacturer advertisement.
  */
-object WeibuEncoder {
+object LoveSpouseEncoder {
 
     private const val LFSR_KEY_PASS1 = 0x3F
     private const val LFSR_KEY_PASS2 = 0x25

@@ -34,15 +34,15 @@ object Devices {
     )
 
     /**
-     * Generic Weibu / LoveSpouse-family devices. These speak an RF-style
-     * protocol inside BLE advertisements: nine vibration modes, five suction
-     * levels and heat on/off. Unverified firmware may not implement all of
-     * them; unused buttons simply do nothing on such devices.
+     * Generic LoveSpouse-family devices. These speak an RF-style protocol
+     * inside BLE advertisements: nine vibration modes, five suction levels and
+     * heat on/off. Unverified firmware may not implement all of them; unused
+     * buttons simply do nothing on such devices.
      */
-    val WEIBU = DeviceProfile(
-        id = "weibu",
-        name = "Weibu · LoveSpouse",
-        blurb = "Generic LoveSpouse-family toys: vibration, suction and heat modes.",
+    val LOVESPOUSE = DeviceProfile(
+        id = "lovespouse",
+        name = "LoveSpouse",
+        blurb = "Generic LoveSpouse toys: vibration, suction and heat modes.",
         groups = listOf(
             DeviceGroup("Vibration", (1..9).map { ToyAction("v$it", "Vibration $it") }),
             DeviceGroup("Suction", (1..5).map { ToyAction("s$it", "Suction $it") }),
@@ -53,15 +53,15 @@ object Devices {
         ),
     )
 
-    val ALL = listOf(CLASSIC, WEIBU)
+    val ALL = listOf(CLASSIC, LOVESPOUSE)
 
     fun byId(id: String): DeviceProfile = ALL.firstOrNull { it.id == id } ?: CLASSIC
 
     /**
-     * Weibu command byte for an action id, or null when the action belongs to
-     * another device. `off` is the universal stop (0x00).
+     * LoveSpouse command byte for an action id, or null when the action
+     * belongs to another device. `off` is the universal stop (0x00).
      */
-    fun weibuCommand(action: String): Int? = when {
+    fun lovespouseCommand(action: String): Int? = when {
         action == "off" -> 0x00
         action == "heat_on" -> 0x25
         action == "heat_off" -> 0x24

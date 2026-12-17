@@ -25,11 +25,11 @@ private fun ramp(from: Float, to: Float, ms: Long) = WaveSeg(from, to, ms)
 private fun pulse(level: Float, onMs: Long, offMs: Long) = listOf(sq(level, onMs), sq(0.04f, offMs))
 
 /**
- * Weibu / LoveSpouse shapes: vibration modes as rising steps, suction as a
+ * LoveSpouse shapes: vibration modes as rising steps, suction as a
  * pulse train that quickens with level, heat as a slow warm ramp. Returns null
  * for actions belonging to another device family.
  */
-private fun weibuWave(action: String, compact: Boolean): List<WaveSeg>? {
+private fun lovespouseWave(action: String, compact: Boolean): List<WaveSeg>? {
     if (action == "heat_on") return listOf(ramp(0.1f, 0.9f, 4000))
     if (action == "heat_off") return listOf(sq(0.04f, 1000))
     if (action.length != 2) return null
@@ -53,7 +53,7 @@ private fun weibuWave(action: String, compact: Boolean): List<WaveSeg>? {
  * icon size (a few cycles instead of dozens).
  */
 fun waveFor(action: String, compact: Boolean = false): List<WaveSeg> =
-    weibuWave(action, compact) ?: when (action) {
+    lovespouseWave(action, compact) ?: when (action) {
     "speed1" -> listOf(sq(0.35f, 1000))
     "speed2" -> listOf(sq(0.65f, 1000))
     "speed3" -> listOf(sq(1f, 1000))
@@ -119,18 +119,51 @@ private fun waveForScaled(action: String, ms: Long, compact: Boolean): List<Wave
 }
 
 /**
- * The whole timeline of a saved pattern: its steps cycled until the duration
- * is filled. Steps scaled to their interval so the strip matches playback.
+ * The average level (0..1) of one action's compact shape, used when a pattern
+ * is too dense to draw per step and each cycle collapses to a single bar.
+ */
+fun avgLevel(action: String): Float {
+    val segs = waveFor(action, compact = true)
+    if (segs.isEmpty()) return 0.5f
+    return (segs.sumOf { (it.from + it.to) / 2.0 } / segs.size).toFloat().coerceIn(0.05f, 1f)
+}
+
+/**
+ * The whole timeline of a saved pattern, always spanning the full duration so
+ * the playhead on the playback screen lines up with what is actually playing.
+ * Three modes keep it readable:
+ *  - detailed: every cycle drawn at compact fidelity, when it fits the budget;
+ *  - stretched: full cycles, horizontally stretched to fill the duration;
+ *  - envelope: one bar per time chunk at the average level of that chunk's step.
  */
 fun timelineFor(steps: List<String>, intervalMs: Long, durationMs: Long): List<WaveSeg> {
     if (steps.isEmpty()) return listOf(sq(0.04f, 1000))
     val cycle = steps.flatMap { waveForScaled(it, intervalMs, true) }
     val cycleMs = (intervalMs * steps.size).coerceAtLeast(1L)
-    // Show a representative slice, not every cycle: a 3 minute pattern would
-    // otherwise collapse into an unreadable wall of segments.
-    val reps = ((durationMs.toFloat() / cycleMs).toInt()).coerceIn(1, 8)
-    val maxReps = (26 / cycle.size.coerceAtLeast(1)).coerceAtLeast(1)
-    return List(minOf(reps, maxReps)) { cycle }.flatten()
+    val cycles = (durationMs / cycleMs).toInt().coerceAtLeast(1)
+    val budget = 30
+    return when {
+        cycle.size * cycles <= budget ->
+            List(cycles) { cycle }.flatten()
+        cycle.size <= budget -> {
+            // Show whole cycles, stretched so the drawing spans the duration.
+            val shown = minOf(cycles, maxOf(1, budget / cycle.size))
+            val chunkMs = durationMs / shown
+            val scale = chunkMs.toFloat() / cycleMs
+            List(shown) { cycle.map { it.copy(ms = (it.ms * scale).toLong().coerceAtLeast(1L)) } }
+                .flatten()
+        }
+        else -> {
+            // Too many steps per cycle: one envelope bar per time chunk.
+            val chunks = budget
+            val chunkMs = (durationMs / chunks).coerceAtLeast(1L)
+            List(chunks) { i ->
+                val mid = i * chunkMs + chunkMs / 2
+                val step = steps[(mid / intervalMs).toInt() % steps.size]
+                listOf(sq(avgLevel(step), chunkMs))
+            }.flatten()
+        }
+    }
 }
 
 /** Level (0..1) at a fraction of the timeline, for the playhead dot. */

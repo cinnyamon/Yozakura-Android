@@ -54,6 +54,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Resume background playback if the user has it enabled.
+        if (dev.toyai.yozakura.data.AppSettings(this).backgroundKeepAlive) {
+            startForegroundService(
+                android.content.Intent(this, dev.toyai.yozakura.data.KeepAliveService::class.java),
+            )
+        }
         setContent {
             val vm: ChatViewModel = viewModel()
             val dynamic by vm.dynamicColors.collectAsState()

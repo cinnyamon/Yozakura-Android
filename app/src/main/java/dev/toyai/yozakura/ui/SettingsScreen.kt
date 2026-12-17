@@ -6,9 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -46,40 +47,87 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.composables.icons.lucide.Bluetooth
 import com.composables.icons.lucide.BluetoothConnected
 import com.composables.icons.lucide.BluetoothOff
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ChevronLeft
+import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Palette
+import com.composables.icons.lucide.Play
+import com.composables.icons.lucide.Vibrate
+import com.composables.icons.lucide.Wifi
 import dev.toyai.yozakura.data.ToyBle
 import kotlinx.coroutines.launch
 
 /**
- * Setup, kept to four quiet menus: Connectivity, Device, Appearance, Test.
- * Bluetooth status re-reads from a system broadcast, so turning Bluetooth on
- * from the dialog updates the card without restarting the app.
+ * Setup, split into quiet category pages so nothing feels cluttered:
+ * Connectivity, Device, Playback and Appearance. The hub lists them; a page
+ * shows one card family at a time and the back arrow returns to the hub.
+ *
+ * Bluetooth status re-reads from a system broadcast and from every return to
+ * the app, so turning Bluetooth on from the system dialog always updates.
  */
 @Composable
 fun SettingsScreen(vm: ChatViewModel) {
-    val health by vm.health.collectAsState()
     val context = LocalContext.current
-    var url by remember { mutableStateOf(vm.settings.baseUrl) }
+    val owner = LocalLifecycleOwner.current
     var btTick by remember { mutableStateOf(0) }
 
-    // Re-read Bluetooth state whenever the system says it changed.
+    // Refresh Bluetooth state whenever the system says it changed, and again
+    // whenever the user comes back to the app (covers every path that can
+    // change the adapter: dialog, quick settings, the system Settings app).
     DisposableEffect(Unit) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) { btTick++ }
         }
-        context.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
-        onDispose { context.unregisterReceiver(receiver) }
+        runCatching {
+            context.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) btTick++
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+            owner.lifecycle.removeObserver(observer)
+        }
     }
 
+    var page by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = page != null) { page = null }
+
+    when (page) {
+        null -> SettingsHub(onOpen = { page = it })
+        "connectivity" -> CategoryPage("Connectivity", Lucide.Wifi, onBack = { page = null }) {
+            ConnectivityBody(vm, btTick, { btTick++ })
+        }
+        "device" -> CategoryPage("Device", Lucide.Vibrate, onBack = { page = null }) {
+            DeviceBody(vm)
+        }
+        "playback" -> CategoryPage("Playback", Lucide.Play, onBack = { page = null }) {
+            PlaybackBody(vm)
+        }
+        "appearance" -> CategoryPage("Appearance", Lucide.Palette, onBack = { page = null }) {
+            AppearanceBody(vm)
+        }
+    }
+}
+
+// --------------------------------------------------------------------- hub
+
+@Composable
+private fun SettingsHub(onOpen: (String) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -88,24 +136,89 @@ fun SettingsScreen(vm: ChatViewModel) {
     ) {
         Text("Setup", style = MaterialTheme.typography.titleLarge,
              modifier = Modifier.padding(bottom = 14.dp))
+        HubRow(Lucide.Wifi, "Connectivity", "Server address, connection and Bluetooth",
+            "connectivity", onOpen)
+        HubRow(Lucide.Vibrate, "Device", "Toy family, prefix targeting and a test pulse",
+            "device", onOpen)
+        HubRow(Lucide.Play, "Playback", "Keep patterns playing in the background",
+            "playback", onOpen)
+        HubRow(Lucide.Palette, "Appearance", "Material You colors from your wallpaper",
+            "appearance", onOpen)
+    }
+}
 
-        ConnectivityCard(vm, url, { url = it }, btTick, { btTick++ }, health)
-        Spacer(Modifier.height(14.dp))
-        DeviceCard(vm)
-        Spacer(Modifier.height(14.dp))
-        AppearanceCard(vm)
-        Spacer(Modifier.height(14.dp))
-        TestCard()
+@Composable
+private fun HubRow(
+    icon: ImageVector, title: String, blurb: String, route: String,
+    onOpen: (String) -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .clickable { onOpen(route) }
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Yozakura.Panel2),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = Yozakura.Blossom,
+                 modifier = Modifier.size(19.dp))
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(title, color = Yozakura.Paper, fontSize = 14.sp,
+                 fontWeight = FontWeight.SemiBold)
+            Text(blurb, color = Yozakura.Dim, fontSize = 11.sp)
+        }
+        Icon(Lucide.ChevronRight, contentDescription = null, tint = Yozakura.Dim,
+             modifier = Modifier.size(18.dp))
+    }
+}
+
+// ----------------------------------------------------------- category page
+
+@Composable
+private fun CategoryPage(title: String, icon: ImageVector, onBack: () -> Unit,
+                         content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Lucide.ChevronLeft, contentDescription = "Back",
+                tint = Yozakura.Soft,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onBack() }
+                    .padding(6.dp),
+            )
+            Spacer(Modifier.size(8.dp))
+            Icon(icon, contentDescription = null, tint = Yozakura.Blossom,
+                 modifier = Modifier.size(18.dp))
+            Spacer(Modifier.size(8.dp))
+            Text(title, style = MaterialTheme.typography.titleLarge)
+        }
+        Spacer(Modifier.height(16.dp))
+        content()
         Spacer(Modifier.height(20.dp))
     }
 }
-/** Which toy family this phone drives, and (for Weibu) which prefix family. */
-@Composable
-private fun DeviceCard(vm: ChatViewModel) {
-    val deviceId by vm.deviceId.collectAsState()
-    val prefix by vm.weibuPrefix.collectAsState()
-    val familyNames = listOf("wbMSE", "wb#C", "wb8a5E", "wb96e5", "wbeb67")
 
+/** One rounded panel wrapping a card family's content. */
+@Composable
+private fun Panel(title: String, content: @Composable () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -114,174 +227,89 @@ private fun DeviceCard(vm: ChatViewModel) {
             .padding(16.dp),
     ) {
         Column {
-            Text("Device", style = MaterialTheme.typography.titleSmall)
+            Text(title, style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(10.dp))
-
-            dev.toyai.yozakura.data.Devices.ALL.forEach { profile ->
-                val selected = deviceId == profile.id
-                val shape = RoundedCornerShape(12.dp)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(if (selected) Yozakura.Blossom.copy(alpha = 0.10f) else Yozakura.Panel)
-                        .border(
-                            width = if (selected) 1.5.dp else 1.dp,
-                            color = if (selected) Yozakura.Blossom else Yozakura.Line,
-                            shape = shape,
-                        )
-                        .clickable { vm.setDevice(profile.id) }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(profile.name, color = Yozakura.Paper,
-                             fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(profile.blurb, color = Yozakura.Dim, fontSize = 11.sp)
-                    }
-                    if (selected) {
-                        Icon(Lucide.Check, contentDescription = null,
-                             tint = Yozakura.Blossom, modifier = Modifier.size(18.dp))
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-
-            if (deviceId == "weibu") {
-                Text("Prefix family", color = Yozakura.Dim, fontSize = 11.sp,
-                     fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                ) {
-                    val chipShape = RoundedCornerShape(9.dp)
-                    @Composable
-                    fun chip(label: String, on: Boolean, onClick: () -> Unit) {
-                        Text(
-                            label,
-                            color = if (on) Yozakura.Blossom else Yozakura.Soft,
-                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(chipShape)
-                                .background(if (on) Yozakura.Blossom.copy(alpha = 0.12f) else Yozakura.Panel)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (on) Yozakura.Blossom else Yozakura.Line,
-                                    chipShape,
-                                )
-                                .clickable(onClick = onClick)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
-                    chip("Auto", prefix == -1) { vm.setWeibuPrefix(-1) }
-                    familyNames.forEachIndexed { i, name ->
-                        chip(name, prefix == i) { vm.setWeibuPrefix(i) }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Not sure? Keep Auto: Yozakura tries every known family " +
-                        "until one responds.",
-                    color = Yozakura.Dim, fontSize = 11.sp,
-                )
-            }
+            content()
         }
     }
 }
 
-/** Server URL, connection status, and the Bluetooth controls. */
+// ------------------------------------------------------------- connectivity
+
 @Composable
-private fun ConnectivityCard(
-    vm: ChatViewModel,
-    url: String,
-    onUrlChange: (String) -> Unit,
-    btTick: Int,
-    onBtTick: () -> Unit,
-    health: String?,
-) {
+private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Unit) {
     @Suppress("UNUSED_EXPRESSION") btTick
+    val health by vm.health.collectAsState()
+    var url by remember { mutableStateOf(vm.settings.baseUrl) }
     var saved by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .padding(16.dp),
-    ) {
-        Column {
-            Text("Connectivity", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(10.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.Canvas(modifier = Modifier.size(8.dp)) {
-                    drawCircle(if (health != null) Yozakura.Jade else Yozakura.EmberHi)
-                }
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    if (health != null) "Connected" else "Not connected",
-                    color = if (health != null) Yozakura.Jade else Yozakura.Blush,
-                    fontSize = 13.sp,
-                )
+    Panel("Server") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.foundation.Canvas(modifier = Modifier.size(8.dp)) {
+                drawCircle(if (health != null) Yozakura.Jade else Yozakura.EmberHi)
             }
-            if (health != null) {
-                Text(health!!, color = Yozakura.Dim, fontSize = 11.sp,
-                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = url,
-                onValueChange = onUrlChange,
-                label = { Text("Server URL", color = Yozakura.Dim) },
-                singleLine = true,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Yozakura.Panel,
-                    unfocusedContainerColor = Yozakura.Panel,
-                    focusedIndicatorColor = Yozakura.Blossom,
-                    unfocusedIndicatorColor = Yozakura.Line,
-                    cursorColor = Yozakura.Blossom,
-                    focusedTextColor = Yozakura.Paper,
-                    unfocusedTextColor = Yozakura.Paper,
-                    focusedLabelColor = Yozakura.Blossom,
-                ),
-                modifier = Modifier.fillMaxWidth(),
+            Spacer(Modifier.size(8.dp))
+            Text(
+                if (health != null) "Connected" else "Not connected",
+                color = if (health != null) Yozakura.Jade else Yozakura.Blush,
+                fontSize = 13.sp,
             )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = {
-                        vm.settings.baseUrl = url.trim().trimEnd('/')
-                        ServiceLocator.api.baseUrl = vm.settings.baseUrl
-                        vm.clearError()
-                        vm.refreshChats()
-                        saved = true
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Yozakura.Blossom, contentColor = Color(0xFF2A0F1D),
-                    ),
-                ) { Text("Save") }
-                Button(
-                    onClick = {
-                        vm.settings.baseUrl = url.trim().trimEnd('/')
-                        ServiceLocator.api.baseUrl = vm.settings.baseUrl
-                        vm.init()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Yozakura.Panel2, contentColor = Yozakura.Paper,
-                    ),
-                ) { Text("Test") }
-            }
-            if (saved) {
-                Spacer(Modifier.height(6.dp))
-                Text("Saved.", color = Yozakura.Jade, fontSize = 12.sp)
-            }
-
-            Spacer(Modifier.height(16.dp))
-            BluetoothRow(onBtTick)
+        }
+        if (health != null) {
+            Text(health!!, color = Yozakura.Dim, fontSize = 11.sp,
+                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = url,
+            onValueChange = { url = it; saved = false },
+            label = { Text("Server URL", color = Yozakura.Dim) },
+            singleLine = true,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Yozakura.Panel,
+                unfocusedContainerColor = Yozakura.Panel,
+                focusedIndicatorColor = Yozakura.Blossom,
+                unfocusedIndicatorColor = Yozakura.Line,
+                cursorColor = Yozakura.Blossom,
+                focusedTextColor = Yozakura.Paper,
+                unfocusedTextColor = Yozakura.Paper,
+                focusedLabelColor = Yozakura.Blossom,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = {
+                    vm.settings.baseUrl = url.trim().trimEnd('/')
+                    ServiceLocator.api.baseUrl = vm.settings.baseUrl
+                    vm.clearError()
+                    vm.refreshChats()
+                    saved = true
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Yozakura.Blossom, contentColor = Color(0xFF2A0F1D),
+                ),
+            ) { Text("Save") }
+            Button(
+                onClick = {
+                    vm.settings.baseUrl = url.trim().trimEnd('/')
+                    ServiceLocator.api.baseUrl = vm.settings.baseUrl
+                    vm.init()
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Yozakura.Panel2, contentColor = Yozakura.Paper,
+                ),
+            ) { Text("Test") }
+        }
+        if (saved) {
+            Spacer(Modifier.height(6.dp))
+            Text("Saved.", color = Yozakura.Jade, fontSize = 12.sp)
         }
     }
+
+    Spacer(Modifier.height(14.dp))
+    Panel("Bluetooth") { BluetoothRow(onBtTick) }
 }
 
 /** Bluetooth status plus the two fix buttons, only when something is missing. */
@@ -317,7 +345,7 @@ private fun BluetoothRow(onBtTick: () -> Unit) {
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.size(8.dp))
-        Text("Bluetooth", color = Yozakura.Paper, fontSize = 14.sp,
+        Text("Status", color = Yozakura.Paper, fontSize = 14.sp,
              fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.weight(1f))
         Text(statusText, color = statusColor, fontSize = 12.sp)
@@ -328,10 +356,7 @@ private fun BluetoothRow(onBtTick: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (supported && !enabled) {
             Button(
-                onClick = {
-                    runCatching { context.startActivity(ToyBle.enableIntent()) }
-                    // The state broadcast refreshes the row; no restart needed.
-                },
+                onClick = { runCatching { context.startActivity(ToyBle.enableIntent()) } },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Yozakura.Panel2, contentColor = Yozakura.Paper,
                 ),
@@ -350,82 +375,189 @@ private fun BluetoothRow(onBtTick: () -> Unit) {
     }
 }
 
-/** Material You colors from the phone's wallpaper, Android 12+ only. */
-@Composable
-private fun AppearanceCard(vm: ChatViewModel) {
-    val dynamic by vm.dynamicColors.collectAsState()
-    val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+// ------------------------------------------------------------------- device
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .padding(16.dp),
-    ) {
-        Column {
-            Text("Appearance", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Material You", color = Yozakura.Paper, fontSize = 14.sp,
-                         fontWeight = FontWeight.SemiBold)
+@Composable
+private fun DeviceBody(vm: ChatViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val deviceId by vm.deviceId.collectAsState()
+    val prefix by vm.lovespousePrefix.collectAsState()
+    val familyNames = listOf("wbMSE", "wb#C", "wb8a5E", "wb96e5", "wbeb67")
+    var testResult by remember { mutableStateOf<String?>(null) }
+
+    Panel("Toy family") {
+        dev.toyai.yozakura.data.Devices.ALL.forEach { profile ->
+            val selected = deviceId == profile.id
+            val shape = RoundedCornerShape(12.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(if (selected) Yozakura.Blossom.copy(alpha = 0.10f) else Yozakura.Panel)
+                    .border(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) Yozakura.Blossom else Yozakura.Line,
+                        shape = shape,
+                    )
+                    .clickable { vm.setDevice(profile.id) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(profile.name, color = Yozakura.Paper,
+                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(profile.blurb, color = Yozakura.Dim, fontSize = 11.sp)
+                }
+                if (selected) {
+                    Icon(Lucide.Check, contentDescription = null,
+                         tint = Yozakura.Blossom, modifier = Modifier.size(18.dp))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        if (deviceId == "lovespouse") {
+            Text("Prefix family", color = Yozakura.Dim, fontSize = 11.sp,
+                 fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
+                val chipShape = RoundedCornerShape(9.dp)
+                @Composable
+                fun chip(label: String, on: Boolean, onClick: () -> Unit) {
                     Text(
-                        if (supported) "Colors from your wallpaper."
-                        else "Needs Android 12 or newer.",
-                        color = Yozakura.Dim, fontSize = 12.sp,
+                        label,
+                        color = if (on) Yozakura.Blossom else Yozakura.Soft,
+                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(chipShape)
+                            .background(if (on) Yozakura.Blossom.copy(alpha = 0.12f) else Yozakura.Panel)
+                            .border(
+                                width = 1.dp,
+                                color = if (on) Yozakura.Blossom else Yozakura.Line,
+                                chipShape,
+                            )
+                            .clickable(onClick = onClick)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
-                Switch(
-                    checked = dynamic && supported,
-                    onCheckedChange = { vm.setDynamicColors(it) },
-                    enabled = supported,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Yozakura.Ink,
-                        checkedTrackColor = Yozakura.Blossom,
-                    ),
-                )
+                chip("Auto", prefix == -1) { vm.setLovespousePrefix(-1) }
+                familyNames.forEachIndexed { i, name ->
+                    chip(name, prefix == i) { vm.setLovespousePrefix(i) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Not sure? Keep Auto: Yozakura tries every known family " +
+                    "until one responds.",
+                color = Yozakura.Dim, fontSize = 11.sp,
+            )
+        }
+    }
+
+    Spacer(Modifier.height(14.dp))
+    Panel("Test pulse") {
+        Text(
+            "Sends one speed-1 pulse over this phone's Bluetooth so you can " +
+                "check the toy responds.",
+            color = Yozakura.Dim, fontSize = 12.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(
+                onClick = {
+                    testResult = null
+                    scope.launch {
+                        val ok = ToyBle.send(context, "speed1")
+                        testResult = if (ok) "Sent" else "Failed"
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Yozakura.Jade.copy(alpha = 0.15f),
+                    contentColor = Yozakura.Jade,
+                ),
+            ) { Text("Send speed 1") }
+            testResult?.let {
+                Spacer(Modifier.size(10.dp))
+                Text(it, color = Yozakura.Jade, fontSize = 12.sp)
             }
         }
     }
 }
 
-/** One-shot pulse to check the toy responds to this phone. */
-@Composable
-private fun TestCard() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var result by remember { mutableStateOf<String?>(null) }
+// ----------------------------------------------------------------- playback
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .padding(16.dp),
-    ) {
-        Column {
-            Text("Test", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = {
-                        result = null
-                        scope.launch {
-                            val ok = ToyBle.send(context, "speed1")
-                            result = if (ok) "Sent" else "Failed"
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Yozakura.Jade.copy(alpha = 0.15f),
-                        contentColor = Yozakura.Jade,
-                    ),
-                ) { Text("Send speed 1") }
-                result?.let {
-                    Spacer(Modifier.size(10.dp))
-                    Text(it, color = Yozakura.Jade, fontSize = 12.sp)
-                }
+@Composable
+private fun PlaybackBody(vm: ChatViewModel) {
+    var bg by remember { mutableStateOf(vm.settings.backgroundKeepAlive) }
+    val context = LocalContext.current
+    val needsNotif = Build.VERSION.SDK_INT >= 33 &&
+        context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+    val notifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { vm.setBackgroundKeepAlive(true); bg = true }
+
+    Panel("Background playback") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Keep running in background", color = Yozakura.Paper,
+                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Patterns keep playing and the toy keeps responding when " +
+                        "you leave the app. Shows a quiet ongoing notification " +
+                        "and keeps the CPU awake.",
+                    color = Yozakura.Dim, fontSize = 12.sp,
+                )
             }
+            Spacer(Modifier.size(10.dp))
+            Switch(
+                checked = bg,
+                onCheckedChange = { on ->
+                    bg = on
+                    if (on && needsNotif) notifLauncher.launch(
+                        android.Manifest.permission.POST_NOTIFICATIONS
+                    ) else vm.setBackgroundKeepAlive(on)
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Yozakura.Ink,
+                    checkedTrackColor = Yozakura.Blossom,
+                ),
+            )
+        }
+    }
+}
+
+// --------------------------------------------------------------- appearance
+
+@Composable
+private fun AppearanceBody(vm: ChatViewModel) {
+    val dynamic by vm.dynamicColors.collectAsState()
+    val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    Panel("Colors") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Material You", color = Yozakura.Paper, fontSize = 14.sp,
+                     fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (supported) "Colors from your wallpaper."
+                    else "Needs Android 12 or newer.",
+                    color = Yozakura.Dim, fontSize = 12.sp,
+                )
+            }
+            Switch(
+                checked = dynamic && supported,
+                onCheckedChange = { vm.setDynamicColors(it) },
+                enabled = supported,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Yozakura.Ink,
+                    checkedTrackColor = Yozakura.Blossom,
+                ),
+            )
         }
     }
 }

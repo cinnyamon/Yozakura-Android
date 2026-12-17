@@ -49,14 +49,32 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     /** Selected toy family; observable so the Room re-renders its controls. */
     val deviceId = MutableStateFlow("classic")
 
-    /** Weibu prefix targeting: -1 cycles all families, 0..4 pin one. */
-    val weibuPrefix = MutableStateFlow(-1)
+    /** LoveSpouse prefix targeting: -1 cycles all families, 0..4 pin one. */
+    val lovespousePrefix = MutableStateFlow(-1)
+
+    /**
+     * The last fired motor action, kept until something stops it. Lives here,
+     * not on the Room screen, so navigating away and back never loses the
+     * running status.
+     */
+    val runningAction = MutableStateFlow<String?>(null)
 
     /** Pinned chat ids; observable so the list re-sorts instantly. */
     val pinned = MutableStateFlow<Set<String>>(emptySet())
 
     /** Bumped whenever a chat is opened, so unread dots clear. */
     val readVersion = MutableStateFlow(0)
+
+    /**
+     * Background playback opt-in. When on, a foreground service holds a wake
+     * lock so pattern playback and BLE pulses survive leaving the app.
+     */
+    fun setBackgroundKeepAlive(on: Boolean) {
+        settings.backgroundKeepAlive = on
+        val app = getApplication<android.app.Application>()
+        val intent = android.content.Intent(app, dev.toyai.yozakura.data.KeepAliveService::class.java)
+        if (on) app.startForegroundService(intent) else app.stopService(intent)
+    }
 
     fun setDynamicColors(on: Boolean) {
         settings.dynamicColors = on
@@ -68,10 +86,10 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         deviceId.value = id
     }
 
-    fun setWeibuPrefix(index: Int) {
-        settings.weibuPrefix = index
-        weibuPrefix.value = index
-        dev.toyai.yozakura.data.ToyBle.weibuPrefix = index
+    fun setLovespousePrefix(index: Int) {
+        settings.lovespousePrefix = index
+        lovespousePrefix.value = index
+        dev.toyai.yozakura.data.ToyBle.lovespousePrefix = index
     }
 
     fun togglePin(chatId: String) {
@@ -100,8 +118,8 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         dynamicColors.value = settings.dynamicColors
         pinned.value = settings.pinnedIds()
         deviceId.value = settings.deviceId
-        weibuPrefix.value = settings.weibuPrefix
-        dev.toyai.yozakura.data.ToyBle.weibuPrefix = settings.weibuPrefix
+        lovespousePrefix.value = settings.lovespousePrefix
+        dev.toyai.yozakura.data.ToyBle.lovespousePrefix = settings.lovespousePrefix
         error.value = null
         viewModelScope.launch {
             // The very first request after a cold start can race a not-yet-warm
@@ -313,6 +331,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     private var motorDrainRunning = false
 
     fun motorAction(action: String) {
+        runningAction.value = if (action == "off") null else action
         pendingMotor.value = action
         if (!motorDrainRunning) {
             motorDrainRunning = true
@@ -436,6 +455,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                     if (loop) elapsed = 0 else break
                 }
                 val idx = (elapsed / effInterval).toInt() % seq.size
+                runningAction.value = seq[idx]
                 dispatchMotor(seq[idx])
                 patternHead.value = elapsed.toFloat() / totalMs
                 delay(effInterval)
@@ -444,6 +464,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             if (playingPatternId.value == p.id) {
                 playingPatternId.value = null
                 patternHead.value = 0f
+                runningAction.value = null
                 dispatchMotor("off")
             }
         }
@@ -454,6 +475,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         patternJob = null
         if (playingPatternId.value != null) {
             playingPatternId.value = null
+            runningAction.value = null
             viewModelScope.launch { dispatchMotor("off") }
         }
     }

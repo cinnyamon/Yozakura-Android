@@ -72,8 +72,9 @@ private const val FIRE_THROTTLE_MS = 50L
 fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
     var live by remember { mutableStateOf(false) }
     var activeLane by remember { mutableStateOf<Int?>(null) }
-    /** Last fired action, kept highlighted until another fire or STOP. */
-    var selected by remember { mutableStateOf<String?>(null) }
+    /** Last fired action, kept highlighted until another fire or STOP. Lives
+     *  in the ViewModel so leaving this screen never loses the status. */
+    val selected by vm.runningAction.collectAsState()
     var lastFire by remember { mutableStateOf(0L) }
     val trail = remember { mutableStateListOf<TrailPoint>() }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -106,13 +107,11 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
         if (!force && t - lastFire < FIRE_THROTTLE_MS) return
         lastFire = t
         vm.motorAction(action)
-        selected = if (action == "off") null else action
     }
 
     /** Tap on a grid cell: fire it, or tap the lit one again to stop. */
     fun toggle(action: String) {
         if (selected == action) {
-            selected = null
             live = false
             activeLane = null
             trail.clear()
@@ -172,9 +171,9 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
             }
         }
 
-        if (deviceId == "weibu") {
-            // Weibu / LoveSpouse toys have no lanes: a grid of modes instead.
-            WeibuControls(selected = selected, onToggle = ::toggle)
+        if (deviceId == "lovespouse") {
+            // LoveSpouse toys have no lanes: a grid of modes instead.
+            LoveSpouseControls(selected = selected, onToggle = ::toggle)
         } else {
         // ------------------------------------------------------ speed readout
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -380,7 +379,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                     trail.clear()
                     live = false
                     activeLane = null
-                    selected = null
+                    vm.stopPattern()
                     vm.motorAction("off")
                 },
         ) {
@@ -408,11 +407,11 @@ private fun GroupLabel(text: String) {
 }
 
 /**
- * The Weibu / LoveSpouse control panel: nine vibration modes, five suction
+ * The LoveSpouse control panel: nine vibration modes, five suction
  * levels and the heater, each tile showing its own wave trace.
  */
 @Composable
-private fun WeibuControls(selected: String?, onToggle: (String) -> Unit) {
+private fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
     @Composable
     fun tile(modifier: Modifier, action: String, num: String, color: Color) {
         GridButton(

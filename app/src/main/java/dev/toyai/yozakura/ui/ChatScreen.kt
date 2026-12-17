@@ -112,8 +112,10 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                         .padding(vertical = 4.dp),
                 ) {
                     Text(chat.character.name, style = MaterialTheme.typography.titleMedium)
-                    Text(chat.title, style = MaterialTheme.typography.labelMedium,
-                         maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!chat.title.isNullOrBlank()) {
+                        Text(chat.title, style = MaterialTheme.typography.labelMedium,
+                             maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
             Spacer(Modifier.width(8.dp))

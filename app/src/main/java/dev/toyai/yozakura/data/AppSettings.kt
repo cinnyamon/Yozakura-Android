@@ -18,15 +18,20 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("dynamic_colors", false)
         set(value) = prefs.edit().putBoolean("dynamic_colors", value).apply()
 
-    /** Selected toy family: "classic" or "weibu". */
+    /** Selected toy family: "classic" or "lovespouse". */
     var deviceId: String
         get() = prefs.getString("device_id", "classic") ?: "classic"
         set(value) = prefs.edit().putString("device_id", value).apply()
 
-    /** Weibu prefix targeting: -1 cycles all families, 0..4 pin one. */
-    var weibuPrefix: Int
-        get() = prefs.getInt("weibu_prefix", -1)
-        set(value) = prefs.edit().putInt("weibu_prefix", value).apply()
+    /** LoveSpouse prefix targeting: -1 cycles all families, 0..4 pin one. */
+    var lovespousePrefix: Int
+        get() = prefs.getInt("lovespouse_prefix", -1)
+        set(value) = prefs.edit().putInt("lovespouse_prefix", value).apply()
+
+    /** Keep playback alive in the background (foreground service + wake lock). */
+    var backgroundKeepAlive: Boolean
+        get() = prefs.getBoolean("bg_keep_alive", false)
+        set(value) = prefs.edit().putBoolean("bg_keep_alive", value).apply()
 
     /** First-launch onboarding walkthrough seen? */
     var onboarded: Boolean
