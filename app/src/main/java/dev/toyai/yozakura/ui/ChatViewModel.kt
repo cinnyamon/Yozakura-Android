@@ -371,10 +371,27 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             durationMs = durationMs,
             randomOrder = randomOrder,
             maxIntervalMs = maxIntervalMs,
-            name = steps.joinToString(" → "),
+            name = autoName(steps),
         )
         refreshPatterns()
         playPattern(p)
+    }
+
+    /**
+     * A short, readable title for a saved pattern: the first couple of steps
+     * spelled compactly, plus a count of the rest for long sequences.
+     */
+    private fun autoName(steps: List<String>): String {
+        fun label(s: String) = when {
+            s.startsWith("speed") -> "S" + s.removePrefix("speed")
+            s.startsWith("pattern") -> "P" + s.removePrefix("pattern")
+            else -> s
+        }
+        val short = steps.map(::label)
+        val head = short.take(2).joinToString(" → ")
+        return if (short.size <= 2) head
+        else if (short.size <= 4) head + " → " + short.drop(2).joinToString(" → ")
+        else "$head … +${short.size - 2}"
     }
 
     /**
