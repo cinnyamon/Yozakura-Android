@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.composables.icons.lucide.ChevronLeft
+import com.composables.icons.lucide.CircleStop
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Send
 import com.composables.icons.lucide.Zap
@@ -63,6 +64,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
     val chats by vm.chats.collectAsState()
     val error by vm.error.collectAsState()
     val streaming by vm.streamingChat.collectAsState()
+    val running by vm.runningAction.collectAsState()
     val version by vm.messagesVersion.collectAsState()
     val characters by vm.characters.collectAsState()
     var pickerOpen by remember { mutableStateOf(false) }
@@ -115,8 +117,13 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                 }
             }
             Spacer(Modifier.width(8.dp))
-            TextButton(onClick = { vm.stopAll() }) {
-                Text("STOP", color = Yozakura.Blush, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp)
+            val active = streaming != null || running != null
+            IconButton(onClick = { vm.stopAll() }) {
+                Icon(
+                    Lucide.CircleStop, contentDescription = "Stop",
+                    tint = if (active) Yozakura.Blush else Yozakura.Soft.copy(alpha = 0.5f),
+                    modifier = Modifier.size(22.dp),
+                )
             }
         }
 

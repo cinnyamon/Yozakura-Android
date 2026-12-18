@@ -331,14 +331,12 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                         selected = selected == lane.action,
                         onClick = { toggle(lane.action) },
                         viz = { m ->
-                            SpeedViz(
-                                level = when (lane.action) {
-                                    "speed3" -> 1f
-                                    "speed2" -> 0.65f
-                                    else -> 0.35f
-                                },
-                                color = if (selected == lane.action) lane.color else Yozakura.Soft,
+                            WaveformView(
+                                segs = remember(lane.action) { speedWave(lane.action) },
+                                progress = null,
+                                tint = if (selected == lane.action) lane.color else Yozakura.Soft,
                                 modifier = m.height(36.dp),
+                                strokeWidth = 1.6.dp,
                             )
                         },
                     )
@@ -468,6 +466,21 @@ private fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
             tile(Modifier.weight(1f), "heat_off", "OFF", Yozakura.Soft)
         }
     }
+}
+
+/**
+ * A drawn signal for a constant speed: a pulse train that gets taller and
+ * faster as the speed rises, so 1, 2 and 3 read as one signal growing.
+ */
+private fun speedWave(action: String): List<WaveSeg> {
+    val (level, cycles) = when (action) {
+        "speed3" -> 0.95f to 4
+        "speed2" -> 0.6f to 3
+        else -> 0.3f to 2
+    }
+    return List(cycles) {
+        listOf(WaveSeg(level, level, 500), WaveSeg(0.06f, 0.06f, 500))
+    }.flatten()
 }
 
 /**

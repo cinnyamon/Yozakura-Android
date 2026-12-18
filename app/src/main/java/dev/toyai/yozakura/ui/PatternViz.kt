@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -254,6 +255,7 @@ fun WaveformView(
     progress: Float?,
     modifier: Modifier = Modifier,
     tint: Color = Yozakura.Blossom,
+    strokeWidth: Dp = 2.5.dp,
 ) {
-    Canvas(modifier = modifier) { trace(segs, tint, progress, 2.5.dp.toPx()) }
+    Canvas(modifier = modifier) { trace(segs, tint, progress, strokeWidth.toPx()) }
 }
