@@ -17,17 +17,22 @@ installs anywhere without a store.
 
 ## What it does
 
-- **Chats**: multi-chat history with three adult companions, streamed from
-  your backend over SSE. AI narration renders as serif prose in purple
-  bubbles; `**bold**` and `*italic*` come through.
+- **Two ways to connect**: **Direct** talks straight to any OpenAI-compatible
+  model server (LM Studio, llama.cpp) and keeps every chat on the phone.
+  **Yozakura server** points the app at the companion backend, which stores
+  chats in SQLite and serves the web client. Both stream over SSE and render
+  the same way.
+- **Chats**: multi-chat history with three adult companions. AI narration
+  renders as serif prose in purple bubbles; `**bold**` and `*italic*` come
+  through.
 - **The Room**: a live drag canvas with speed lanes and a fading trail, a
   grid of waveform buttons for every mode, tap a lit cell again to stop it,
   and a big STOP bar. On LoveSpouse devices the canvas is replaced by a mode grid.
 - **Direct BLE control**: toys listen for BLE advertisements, so the phone
-  advertises the command packets itself. If Bluetooth is unavailable the app
-  falls back to the backend relay. The backend is told (`phone_motor`) not to
-  execute motor tool calls through the PC, so AI-driven movement runs on the
-  phone.
+  advertises the command packets itself. In server mode the backend relay is
+  a fallback if Bluetooth is unavailable; Direct mode has no backend, so
+  movement is phone-Bluetooth only. Either way the AI-driven motor tool calls
+  execute on the phone.
 - **Pattern library**: when the AI creates a pattern, the phone saves it and
   replays it over its own Bluetooth. Favorite, rename, scrub, loop and change
   the speed of anything it has ever made, from 0.25x to 4x.
@@ -61,18 +66,26 @@ encoder branch in `data/ToyBle.kt`.
 
 ## Setting up a local AI
 
+The recommended path needs no backend at all.
+
 1. **Run a model on your PC.** Install [LM Studio](https://lmstudio.ai) or
    [llama.cpp](https://github.com/ggml-org/llama.cpp) and load any
    open-weight instruct model that supports tool calling (a Qwen model works
    well). llama.cpp: `llama-server -m model.gguf --host 0.0.0.0 --port 8080`.
-2. **Run the Yozakura backend.** It lives in the companion repository with
-   the web client. Point it at your model server and start it on port 8000.
-3. **Connect the phone.** Setup → Connectivity → your PC's LAN address,
-   e.g. `http://192.168.1.x:8000`. Allow the port through your firewall.
-4. **Pick your device** under Setup → Device and allow Bluetooth.
+   In LM Studio, open the Developer tab and press Start Server.
+2. **Connect the phone in Direct mode.** Setup → Connectivity → pick
+   **Direct**, enter your model server URL, e.g. `http://192.168.1.x:1234/v1`
+   for LM Studio or `http://192.168.1.x:8080/v1` for llama.cpp, and tap Test.
+   Allow the port through your firewall. Chats are stored on the phone.
+3. **Pick your device** under Setup → Device and allow Bluetooth.
 
-Everything stays on your LAN. The app stores chats and patterns locally and
-talks only to the server you point it at.
+Prefer server-stored chats? Switch the same page to **Yozakura server** and
+enter the backend address (port 8000) from the companion repository instead;
+that backend proxies your model server and keeps history in SQLite, shared
+with the web client.
+
+Everything stays on your LAN. The app talks only to the server you point it
+at, and stores patterns and (in Direct mode) chats locally.
 
 ## The BLE protocol (original toy)
 

@@ -240,10 +240,29 @@ private fun Panel(title: String, content: @Composable () -> Unit) {
 private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Unit) {
     @Suppress("UNUSED_EXPRESSION") btTick
     val health by vm.health.collectAsState()
-    var url by remember { mutableStateOf(vm.settings.baseUrl) }
+    val mode by vm.connectionMode.collectAsState()
+    val direct = mode == "direct"
+    var url by remember(mode) {
+        mutableStateOf(if (direct) vm.settings.modelServerUrl else vm.settings.baseUrl)
+    }
     var saved by remember { mutableStateOf(false) }
 
-    Panel("Server") {
+    Panel("Connection") {
+        ModeCard(
+            "Direct",
+            "Talk straight to LM Studio or llama.cpp on your PC. Chats stay on this phone.",
+            selected = direct,
+        ) { vm.setConnectionMode("direct") }
+        Spacer(Modifier.height(8.dp))
+        ModeCard(
+            "Yozakura server",
+            "Use a Yozakura backend. Chats are kept on the server.",
+            selected = !direct,
+        ) { vm.setConnectionMode("server") }
+    }
+
+    Spacer(Modifier.height(14.dp))
+    Panel(if (direct) "Model server" else "Server") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.Canvas(modifier = Modifier.size(8.dp)) {
                 drawCircle(if (health != null) Yozakura.Jade else Yozakura.EmberHi)
@@ -263,7 +282,9 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
         OutlinedTextField(
             value = url,
             onValueChange = { url = it; saved = false },
-            label = { Text("Server URL", color = Yozakura.Dim) },
+            label = {
+                Text(if (direct) "Model server URL" else "Server URL", color = Yozakura.Dim)
+            },
             singleLine = true,
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = Yozakura.Panel,
@@ -277,12 +298,25 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
             ),
             modifier = Modifier.fillMaxWidth(),
         )
+        if (direct) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "LM Studio: http://PC-IP:1234/v1" +
+                    "\nllama.cpp: http://PC-IP:8080/v1",
+                color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 16.sp,
+            )
+        }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = {
-                    vm.settings.baseUrl = url.trim().trimEnd('/')
-                    ServiceLocator.api.baseUrl = vm.settings.baseUrl
+                    val u = url.trim().trimEnd('/')
+                    if (direct) {
+                        vm.settings.modelServerUrl = u
+                    } else {
+                        vm.settings.baseUrl = u
+                        ServiceLocator.api.baseUrl = u
+                    }
                     vm.clearError()
                     vm.refreshChats()
                     saved = true
@@ -293,8 +327,13 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
             ) { Text("Save") }
             Button(
                 onClick = {
-                    vm.settings.baseUrl = url.trim().trimEnd('/')
-                    ServiceLocator.api.baseUrl = vm.settings.baseUrl
+                    val u = url.trim().trimEnd('/')
+                    if (direct) {
+                        vm.settings.modelServerUrl = u
+                    } else {
+                        vm.settings.baseUrl = u
+                        ServiceLocator.api.baseUrl = u
+                    }
                     vm.init()
                 },
                 colors = ButtonDefaults.buttonColors(
@@ -310,6 +349,36 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
 
     Spacer(Modifier.height(14.dp))
     Panel("Bluetooth") { BluetoothRow(onBtTick) }
+}
+
+/** One selectable connection-mode card, same shape as the toy family rows. */
+@Composable
+private fun ModeCard(title: String, blurb: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) Yozakura.Blossom.copy(alpha = 0.10f) else Yozakura.Panel)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) Yozakura.Blossom else Yozakura.Line,
+                shape = shape,
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Yozakura.Paper, fontSize = 13.sp,
+                 fontWeight = FontWeight.SemiBold)
+            Text(blurb, color = Yozakura.Dim, fontSize = 11.sp)
+        }
+        if (selected) {
+            Icon(Lucide.Check, contentDescription = null,
+                 tint = Yozakura.Blossom, modifier = Modifier.size(18.dp))
+        }
+    }
 }
 
 /** Bluetooth status plus the two fix buttons, only when something is missing. */

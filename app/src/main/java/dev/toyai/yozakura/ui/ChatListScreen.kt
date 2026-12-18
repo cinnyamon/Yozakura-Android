@@ -90,6 +90,7 @@ fun CharacterAvatar(
     size: Int = 38,
     ring: Boolean = false,
     avatar: String? = null,
+    avatarRes: Int? = null,
 ) {
     val initial = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
     // Backend serves avatars as root-relative paths; resolve against the server.
@@ -142,6 +143,18 @@ fun CharacterAvatar(
         url?.let {
             coil.compose.AsyncImage(
                 model = it,
+                contentDescription = name,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(ringWidth.dp)
+                    .clip(CircleShape),
+            )
+        }
+        // Direct mode has no backend to fetch art from: use the bundled drawable.
+        avatarRes?.let { res ->
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(res),
                 contentDescription = name,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 modifier = Modifier
@@ -295,6 +308,7 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                         preview = preview,
                         pinned = chat.id in pinned,
                         unread = vm.isUnread(chat.id, chat.updatedAt),
+                        avatarRes = vm.avatarResFor(chat.character.id),
                         onOpen = {
                             vm.markChatOpened(chat.id)
                             nav.navigate("chat/${chat.id}")
@@ -357,7 +371,8 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                                 .padding(vertical = 10.dp, horizontal = 8.dp),
                         ) {
                             CharacterAvatar(c.name, characterAccent(c.id), size = 34,
-                                            ring = true, avatar = c.avatar)
+                                            ring = true, avatar = c.avatar,
+                                            avatarRes = vm.avatarResFor(c.id))
                             Spacer(Modifier.width(12.dp))
                             Text(c.name, style = MaterialTheme.typography.labelLarge)
                         }
@@ -406,6 +421,7 @@ private fun ChatRow(
     preview: String?,
     pinned: Boolean,
     unread: Boolean,
+    avatarRes: Int?,
     onOpen: () -> Unit,
     onTogglePin: () -> Unit,
     onDelete: () -> Unit,
@@ -425,7 +441,7 @@ private fun ChatRow(
                 .padding(vertical = 10.dp, horizontal = 4.dp),
         ) {
             CharacterAvatar(chat.character.name, accent, size = 54, ring = true,
-                            avatar = chat.character.avatar)
+                            avatar = chat.character.avatar, avatarRes = avatarRes)
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

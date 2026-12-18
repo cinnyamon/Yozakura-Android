@@ -14,6 +14,21 @@ class AppSettings(context: Context) {
         get() = prefs.getString("base_url", "http://10.0.2.2:8000") ?: "http://10.0.2.2:8000"
         set(value) = prefs.edit().putString("base_url", value).apply()
 
+    /**
+     * "server" = talk to a Yozakura backend (chats live there), "direct" =
+     * talk to an OpenAI-compatible model server (LM Studio, llama-server)
+     * and keep chats on this phone. Default keeps existing installs working.
+     */
+    var connectionMode: String
+        get() = prefs.getString("connection_mode", "server") ?: "server"
+        set(value) = prefs.edit().putString("connection_mode", value).apply()
+
+    /** Model server URL used in direct mode (no /v1 suffix needed). */
+    var modelServerUrl: String
+        get() = prefs.getString("model_server_url", "http://10.0.2.2:1234/v1")
+            ?: "http://10.0.2.2:1234/v1"
+        set(value) = prefs.edit().putString("model_server_url", value).apply()
+
     var dynamicColors: Boolean
         get() = prefs.getBoolean("dynamic_colors", false)
         set(value) = prefs.edit().putBoolean("dynamic_colors", value).apply()

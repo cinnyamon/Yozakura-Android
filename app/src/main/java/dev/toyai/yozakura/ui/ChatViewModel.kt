@@ -5,7 +5,10 @@ import androidx.lifecycle.viewModelScope
 import dev.toyai.yozakura.data.ApiClient
 import dev.toyai.yozakura.data.AppSettings
 import dev.toyai.yozakura.data.CharacterInfo
+import dev.toyai.yozakura.data.Characters
 import dev.toyai.yozakura.data.ChatInfo
+import dev.toyai.yozakura.data.DirectEngine
+import dev.toyai.yozakura.data.LocalChatStore
 import dev.toyai.yozakura.data.Message
 import dev.toyai.yozakura.data.PatternLibrary
 import dev.toyai.yozakura.data.SavedPattern
@@ -33,6 +36,16 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     val settings = AppSettings(app)
     private val api get() = ServiceLocator.api
     val patterns = PatternLibrary(app)
+
+    /** Direct-mode chat persistence; server mode ignores it entirely. */
+    private val store = LocalChatStore(app)
+
+    /** "server" (Yozakura backend) or "direct" (model server, chats on phone). */
+    val connectionMode = MutableStateFlow("server")
+    val isDirect: Boolean get() = connectionMode.value == "direct"
+
+    /** Last model detected on the direct-mode server; null = auto-detect. */
+    private var directModel: String? = null
 
     // ------------------------------------------------------------- chat state
     val chats = MutableStateFlow<List<ChatInfo>>(emptyList())
@@ -86,6 +99,21 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         deviceId.value = id
     }
 
+    /** Switch between the Yozakura backend and a direct model-server setup. */
+    fun setConnectionMode(mode: String) {
+        settings.connectionMode = mode
+        connectionMode.value = mode
+        directModel = null
+        init()
+    }
+
+    /**
+     * Avatar drawable for a character in direct mode (bundled art); null in
+     * server mode, where avatars arrive as backend URLs.
+     */
+    fun avatarResFor(characterId: String): Int? =
+        if (isDirect) Characters.avatarResFor(characterId) else null
+
     fun setLovespousePrefix(index: Int) {
         settings.lovespousePrefix = index
         lovespousePrefix.value = index
@@ -115,6 +143,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ boot & load
     fun init() {
         api.baseUrl = settings.baseUrl
+        connectionMode.value = settings.connectionMode
         dynamicColors.value = settings.dynamicColors
         pinned.value = settings.pinnedIds()
         deviceId.value = settings.deviceId
@@ -128,12 +157,25 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                 val ok = runCatching { loadEverything() }.isSuccess
                 if (ok) return@launch
                 if (attempt == 0) kotlinx.coroutines.delay(2000)
-                else error.value = "Could not reach the server. Check Setup."
+                else error.value = if (isDirect)
+                    "Could not reach the model server. Check Setup."
+                else "Could not reach the server. Check Setup."
             }
         }
     }
 
     private suspend fun loadEverything() {
+        if (isDirect) {
+            // No backend: personas ship with the app, chats live on the phone.
+            // Model detection is best-effort; unreachable just shows Offline.
+            characters.value = Characters.all.map { it.toInfo() }
+            primeMessageCaches(fetchChats())
+            directModel = runCatching {
+                DirectEngine.detectLoadedModel(settings.modelServerUrl)
+            }.getOrNull()
+            health.value = directModel
+            return
+        }
         val h = api.get("/api/health")
         health.value = if (h.jsonObject["ok"]?.jsonPrimitive?.content == "true") {
             h.jsonObject["model"]?.jsonPrimitive?.content ?: "model loaded"
@@ -144,9 +186,13 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     }
 
     private suspend fun fetchChats(): List<ChatInfo> {
-        val body = api.get("/api/chats").jsonObject
-        val list = body["chats"]!!.jsonArray.map {
-            api.json.decodeFromJsonElement<ChatInfo>(it)
+        val list = if (isDirect) {
+            store.all().map { store.toInfo(it) }
+        } else {
+            val body = api.get("/api/chats").jsonObject
+            body["chats"]!!.jsonArray.map {
+                api.json.decodeFromJsonElement<ChatInfo>(it)
+            }
         }
         chats.value = list
         error.value = null   // successful fetch clears any stale error
@@ -170,6 +216,12 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     }
 
     fun loadChat(chatId: String) {
+        if (isDirect) {
+            val msgs = store.get(chatId)?.let { store.history(it.messages) } ?: emptyList()
+            messagesByChat[chatId] = msgs.toMutableList()
+            bumped
+            return
+        }
         viewModelScope.launch {
             runCatching {
                 val body = api.get("/api/chats/$chatId").jsonObject
@@ -191,6 +243,11 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     }
 
     // ------------------------------------------------------------------ send
+    /** Per-turn stream state, shared by both modes' event handlers. */
+    private class Turn {
+        var openAssistant = false   // true while a text bubble is still being filled
+    }
+
     fun send(chatId: String, text: String) {
         if (text.isBlank() || streamingChat.value != null) return
         error.value = null
@@ -199,75 +256,106 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         bumped
 
         streamingChat.value = chatId
-        var openAssistant = false   // true while a text bubble is still being filled
+        val turn = Turn()
+        val handler: (JsonObject) -> Unit = { event -> handleStreamEvent(list, turn, event) }
+        val done: (String?) -> Unit = { failure ->
+            streamingChat.value = null
+            if (failure != null) error.value = failure
+            refreshChats()   // titles change after a turn
+        }
 
-        api.streamChat(
-            scope = viewModelScope,
-            chatId = chatId,
-            message = text,
-            model = null,
-            phoneMotor = true,
-            device = settings.deviceId.takeIf { it != "classic" },
-            onEvent = { event: JsonObject ->
-                when (event["type"]?.jsonPrimitive?.content) {
-                    "text" -> {
-                        val delta = event["content"]?.jsonPrimitive?.content ?: ""
-                        val last = list.lastOrNull()
-                        if (openAssistant && last?.role == "assistant") {
-                            list[list.lastIndex] = last.copy(content = last.content + delta)
-                        } else {
-                            list.add(Message(role = "assistant", content = delta))
-                            openAssistant = true
-                        }
-                        bumped
-                    }
-                    "tool" -> {
-                        openAssistant = false
-                        val commands = event["commands"]?.jsonArray?.map { it.jsonPrimitive.content }
-                            ?: emptyList()
-                        list.add(
-                            Message(
-                                role = "tool",
-                                name = event["name"]?.jsonPrimitive?.content,
-                                args = event["args"]?.jsonPrimitive?.content,
-                                commands = commands,
-                            )
-                        )
-                        bumped
-                        // The phone owns motor execution: BLE pulses from this
-                        // device, HTTP relay only as fallback. The backend was
-                        // told (phone_motor) not to run them through the PC.
-                        val toolName = event["name"]?.jsonPrimitive?.content
-                        val toolArgs = event["args"]?.jsonPrimitive?.content
-                        if (toolName == "motor_pattern") {
-                            startAIPattern(toolArgs)
-                        } else {
-                            commands.forEach { cmd ->
-                                motorAction(cmd.substringAfterLast(' '))
-                            }
-                        }
-                    }
-                    "tool_result" -> {
-                        val result = event["result"]?.jsonPrimitive?.content
-                        val idx = list.indexOfLast { it.role == "tool" && it.result == null }
-                        if (idx >= 0) {
-                            list[idx] = list[idx].copy(result = result)
-                            bumped
-                        }
-                    }
-                    else -> {}
+        if (isDirect) {
+            val stored = store.get(chatId)
+            val character = Characters.get(stored?.characterId)
+            DirectEngine.streamChat(
+                scope = viewModelScope,
+                baseUrl = settings.modelServerUrl,
+                model = directModel,
+                systemPrompt = character.systemPrompt,
+                temperature = character.temperature,
+                history = stored?.messages ?: emptyList(),
+                userText = text,
+                deviceId = settings.deviceId,
+                onTranscript = { store.saveTranscript(chatId, it) },
+                onEvent = handler,
+                onDone = done,
+            )
+        } else {
+            api.streamChat(
+                scope = viewModelScope,
+                chatId = chatId,
+                message = text,
+                model = null,
+                phoneMotor = true,
+                device = settings.deviceId.takeIf { it != "classic" },
+                onEvent = handler,
+                onDone = done,
+            )
+        }
+    }
+
+    /**
+     * One stream event, identical in both modes: append bubbles as text
+     * arrives, and when a motor tool call appears, fire it on this phone
+     * (BLE pulses, HTTP relay only as a server-mode fallback).
+     */
+    private fun handleStreamEvent(list: MutableList<Message>, turn: Turn, event: JsonObject) {
+        when (event["type"]?.jsonPrimitive?.content) {
+            "text" -> {
+                val delta = event["content"]?.jsonPrimitive?.content ?: ""
+                val last = list.lastOrNull()
+                if (turn.openAssistant && last?.role == "assistant") {
+                    list[list.lastIndex] = last.copy(content = last.content + delta)
+                } else {
+                    list.add(Message(role = "assistant", content = delta))
+                    turn.openAssistant = true
                 }
-            },
-            onDone = { failure ->
-                streamingChat.value = null
-                if (failure != null) error.value = failure
-                refreshChats()   // titles change after a turn
-            },
-        )
+                bumped
+            }
+            "tool" -> {
+                turn.openAssistant = false
+                val commands = event["commands"]?.jsonArray?.map { it.jsonPrimitive.content }
+                    ?: emptyList()
+                list.add(
+                    Message(
+                        role = "tool",
+                        name = event["name"]?.jsonPrimitive?.content,
+                        args = event["args"]?.jsonPrimitive?.content,
+                        commands = commands,
+                    )
+                )
+                bumped
+                // The phone owns motor execution in both modes: BLE pulses
+                // from this device, the backend relay only as server fallback.
+                val toolName = event["name"]?.jsonPrimitive?.content
+                val toolArgs = event["args"]?.jsonPrimitive?.content
+                if (toolName == "motor_pattern") {
+                    startAIPattern(toolArgs)
+                } else {
+                    commands.forEach { cmd ->
+                        motorAction(cmd.substringAfterLast(' '))
+                    }
+                }
+            }
+            "tool_result" -> {
+                val result = event["result"]?.jsonPrimitive?.content
+                val idx = list.indexOfLast { it.role == "tool" && it.result == null }
+                if (idx >= 0) {
+                    list[idx] = list[idx].copy(result = result)
+                    bumped
+                }
+            }
+            else -> {}
+        }
     }
 
     // ------------------------------------------------------------- chat admin
     fun newChat(characterId: String?) {
+        if (isDirect) {
+            store.create(characterId)
+            refreshChats()
+            return
+        }
         viewModelScope.launch {
             runCatching {
                 val body = if (characterId != null)
@@ -282,6 +370,12 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     }
 
     fun deleteChat(chatId: String) {
+        if (isDirect) {
+            store.delete(chatId)
+            messagesByChat.remove(chatId)
+            refreshChats()
+            return
+        }
         viewModelScope.launch {
             runCatching { api.delete("/api/chats/$chatId") }
             messagesByChat.remove(chatId)
@@ -290,6 +384,12 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     }
 
     fun setCharacter(chatId: String, characterId: String) {
+        if (isDirect) {
+            store.setCharacter(chatId, characterId)
+            messagesByChat.remove(chatId)
+            refreshChats()
+            return
+        }
         viewModelScope.launch {
             runCatching {
                 api.post("/api/chats/$chatId/character",
@@ -300,6 +400,12 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     }
 
     fun resetChat(chatId: String) {
+        if (isDirect) {
+            store.reset(chatId)
+            messagesByChat.remove(chatId)
+            bumped
+            return
+        }
         viewModelScope.launch {
             runCatching {
                 api.post("/api/chats/$chatId/reset")
@@ -350,6 +456,10 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         val viaBle = ToyBle.send(ctx, action)
         if (viaBle) {
             appendLog(action, "ble", ok = true)
+        } else if (isDirect) {
+            // No backend to fall back to in direct mode: Bluetooth or nothing.
+            appendLog(action, "ble", ok = false)
+            error.value = "Motor command failed. Check Bluetooth."
         } else {
             val ok = runCatching {
                 api.post("/api/motor", api.json.parseToJsonElement("""{"action":"$action"}"""))

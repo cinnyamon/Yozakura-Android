@@ -102,7 +102,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                      tint = Yozakura.Soft)
             }
             if (chat != null) {
-                CharacterAvatar(chat.character.name, characterAccent(chat.character.id), size = 34, ring = true, avatar = chat.character.avatar)
+                CharacterAvatar(chat.character.name, characterAccent(chat.character.id), size = 34, ring = true, avatar = chat.character.avatar, avatarRes = vm.avatarResFor(chat.character.id))
                 Spacer(Modifier.width(10.dp))
                 Column(
                     modifier = Modifier
@@ -136,7 +136,8 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                 when (msg.role) {
                     "user" -> UserBubble(msg.content)
                     "assistant" -> AssistantBubble(msg.content, chat?.character?.name ?: "AI",
-                                                   chat?.character?.id ?: "", chat?.character?.avatar)
+                                                   chat?.character?.id ?: "", chat?.character?.avatar,
+                                                   vm.avatarResFor(chat?.character?.id ?: ""))
                     else -> ToolBubble(msg)
                 }
             }
@@ -236,9 +237,11 @@ private fun UserBubble(text: String) {
 }
 
 @Composable
-private fun AssistantBubble(text: String, name: String, characterId: String, avatar: String? = null) {
+private fun AssistantBubble(text: String, name: String, characterId: String,
+                            avatar: String? = null, avatarRes: Int? = null) {
     Row(modifier = Modifier.fillMaxWidth()) {
-        CharacterAvatar(name, characterAccent(characterId), size = 30, ring = true, avatar = avatar)
+        CharacterAvatar(name, characterAccent(characterId), size = 30, ring = true,
+                        avatar = avatar, avatarRes = avatarRes)
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.titleMedium,

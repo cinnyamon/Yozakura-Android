@@ -65,12 +65,14 @@ fun OnboardingScreen(nav: NavHostController, vm: ChatViewModel) {
         Step(1, "Run a local AI on your PC",
             "Install LM Studio or llama.cpp and load any open-weight instruct " +
                 "model that supports tool calls, such as a Qwen model.")
-        Step(2, "Start the Yozakura server",
-            "On the same PC, run the Yozakura backend and allow port 8000 " +
-                "through your firewall so your phone can reach it.")
+        Step(2, "Start its server",
+            "In LM Studio, open the Developer tab and press Start Server. With " +
+                "llama.cpp, run llama-server --port 1234. Allow the port through " +
+                "your firewall so your phone can reach it.")
         Step(3, "Point the app at your PC",
-            "Open Setup, type http://YOUR-PC-IP:8000 under Connectivity, and " +
-                "save. The green dot means you are connected.")
+            "Open Setup, under Connectivity enter http://YOUR-PC-IP:1234/v1 " +
+                "(Direct mode is already selected) and tap Test. The green dot " +
+                "means you are connected.")
         Step(4, "Pick your device",
             "Under Device in Setup, choose your toy family, allow Bluetooth, " +
                 "and keep your phone close to the toy when you play.")
@@ -79,6 +81,9 @@ fun OnboardingScreen(nav: NavHostController, vm: ChatViewModel) {
         Button(
             onClick = {
                 vm.settings.onboarded = true
+                // The walkthrough is about the direct setup, so make it the
+                // active mode even before the address is typed in.
+                vm.setConnectionMode("direct")
                 nav.navigate("chats") {
                     popUpTo("onboarding") { inclusive = true }
                 }
