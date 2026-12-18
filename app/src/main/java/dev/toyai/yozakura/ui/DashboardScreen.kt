@@ -166,7 +166,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                 Text(
                     if (bleReady) "Connected" else "Server",
                     color = if (bleReady) Yozakura.Jade else Yozakura.Lantern,
-                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
                 )
             }
         }
@@ -180,7 +180,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "SPEED",
-                    color = Yozakura.Dim, fontSize = 11.sp,
+                    color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
                     fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
                 )
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -194,7 +194,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                         Spacer(Modifier.size(10.dp))
                         Text(
                             if (live) "running" else "last",
-                            color = Yozakura.Soft, fontSize = 12.sp,
+                            color = Yozakura.Soft, fontSize = 12.sp, lineHeight = 16.sp,
                             modifier = Modifier.padding(bottom = 10.dp),
                         )
                     }
@@ -302,7 +302,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                 lanes.forEach { lane ->
                     Text(
                         lane.label, color = lane.color.copy(alpha = 0.8f),
-                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
                         letterSpacing = 2.sp,
                         modifier = Modifier.padding(start = 12.dp, top = 8.dp),
                     )
@@ -312,7 +312,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
 
         Text(
             "Drag across lanes. Release to stop.",
-            color = Yozakura.Dim, fontSize = 12.sp,
+            color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp,
             modifier = Modifier.padding(top = 8.dp),
         )
 
@@ -390,7 +390,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
             )
             Spacer(Modifier.size(8.dp))
             Text("STOP", color = Color.White,
-                 fontWeight = FontWeight.Bold, fontSize = 14.sp, letterSpacing = 1.sp)
+                 fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp, letterSpacing = 1.sp)
         }
         Spacer(Modifier.height(8.dp))
     }
@@ -400,7 +400,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
 @Composable
 private fun GroupLabel(text: String) {
     Text(
-        text, color = Yozakura.Dim, fontSize = 11.sp,
+        text, color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
         fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
         modifier = Modifier.padding(top = 4.dp),
     )
@@ -508,7 +508,7 @@ private fun GridButton(
         Text(
             big,
             color = if (selected) color else Yozakura.Dim,
-            fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+            fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
             modifier = Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 7.dp),
         )
     }

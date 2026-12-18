@@ -116,7 +116,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
             }
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = { vm.stopAll() }) {
-                Text("STOP", color = Yozakura.Blush, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("STOP", color = Yozakura.Blush, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp)
             }
         }
 
@@ -334,7 +334,7 @@ private fun ToolBubble(msg: Message) {
                             append("every ").append(fmtDur(intervalMs / 1000f))
                             if (randomOrder) append(" · shuffle")
                         },
-                        fontSize = 10.sp, color = Yozakura.Dim, maxLines = 1,
+                        fontSize = 10.sp, lineHeight = 14.sp, color = Yozakura.Dim, maxLines = 1,
                     )
                 }
             }
@@ -397,7 +397,7 @@ private fun MiniStepChip(action: String) {
             else -> action
         }
         Text(label, color = Yozakura.Paper.copy(alpha = 0.85f),
-             fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+             fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(5.dp))
         WaveIcon(action, modifier = Modifier.width(24.dp).height(10.dp),
                  tint = Yozakura.Moon)

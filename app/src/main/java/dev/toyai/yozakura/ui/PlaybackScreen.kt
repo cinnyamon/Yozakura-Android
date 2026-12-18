@@ -68,7 +68,7 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
     val p = list.firstOrNull { it.id == patternId }
     if (p == null) {
         Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
-            Text("Pattern not found.", color = Yozakura.Dim, fontSize = 13.sp)
+            Text("Pattern not found.", color = Yozakura.Dim, fontSize = 13.sp, lineHeight = 18.sp)
         }
         return
     }
@@ -94,14 +94,14 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
             Spacer(Modifier.width(4.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    p.name, color = Yozakura.Paper, fontSize = 20.sp,
+                    p.name, color = Yozakura.Paper, fontSize = 20.sp, lineHeight = 26.sp,
                     fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
                 Text(
                     "every ${fmtDur(p.intervalMs / 1000f)} · ${fmtDur(p.durationMs / 1000f)}" +
                         if (p.randomOrder) " · random order" else "",
-                    color = Yozakura.Dim, fontSize = 11.sp,
+                    color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
                 )
             }
         }
@@ -135,11 +135,11 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
         Row(modifier = Modifier.fillMaxWidth()) {
             Text(
                 fmtDur(elapsedMs / 1000f), color = Yozakura.Soft,
-                fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.weight(1f))
             Text(
-                fmtDur(totalRealMs / 1000f), color = Yozakura.Dim, fontSize = 11.sp,
+                fmtDur(totalRealMs / 1000f), color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
             )
         }
         Spacer(Modifier.height(2.dp))
@@ -156,7 +156,7 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
         Text(
             if (playing) if (loop) "playing · looping" else "playing"
             else "drag to pick a start point",
-            color = Yozakura.Dim, fontSize = 11.sp,
+            color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center,
         )
@@ -208,7 +208,7 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
             Spacer(Modifier.width(28.dp))
             Text(
                 "${fmtSpeed(speed)}x",
-                color = Yozakura.Dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                color = Yozakura.Dim, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.width(44.dp),
             )
@@ -228,13 +228,13 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "SPEED", color = Yozakura.Dim, fontSize = 10.sp,
+                    "SPEED", color = Yozakura.Dim, fontSize = 10.sp, lineHeight = 14.sp,
                     fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
                     "${fmtSpeed(speed)}x", color = Yozakura.Moon,
-                    fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,
                 )
             }
             MiniSlider(
@@ -251,13 +251,13 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
         // ------------------------------------------------------- step sequence
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "SEQUENCE", color = Yozakura.Dim, fontSize = 10.sp,
+                "SEQUENCE", color = Yozakura.Dim, fontSize = 10.sp, lineHeight = 14.sp,
                 fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp,
             )
             Spacer(Modifier.weight(1f))
             Text(
                 if (p.steps.size == 1) "1 step" else "${p.steps.size} steps",
-                color = Yozakura.Dim, fontSize = 10.sp,
+                color = Yozakura.Dim, fontSize = 10.sp, lineHeight = 14.sp,
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -289,7 +289,7 @@ private fun StepTile(action: String) {
     ) {
         Text(
             label, color = Yozakura.Paper.copy(alpha = 0.9f),
-            fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.width(7.dp))
         WaveIcon(action, modifier = Modifier.width(30.dp).height(12.dp),

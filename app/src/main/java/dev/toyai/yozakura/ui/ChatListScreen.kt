@@ -184,7 +184,7 @@ private fun StatusChip(connected: Boolean, label: String) {
                 .background(color),
         )
         Spacer(Modifier.width(6.dp))
-        Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = color, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -275,7 +275,7 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                 TextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Search chats", color = Yozakura.Dim, fontSize = 13.sp) },
+                    placeholder = { Text("Search chats", color = Yozakura.Dim, fontSize = 13.sp, lineHeight = 18.sp) },
                     singleLine = true,
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
@@ -289,13 +289,13 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
 
             Text(
                 if (query.isBlank()) "CHATS" else "RESULTS",
-                color = Yozakura.Dim, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                color = Yozakura.Dim, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold,
                 letterSpacing = 2.5.sp,
                 modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 6.dp),
             )
 
             if (error != null) {
-                Text(error!!, color = Yozakura.Blush, fontSize = 12.sp,
+                Text(error!!, color = Yozakura.Blush, fontSize = 12.sp, lineHeight = 16.sp,
                      modifier = Modifier.padding(bottom = 6.dp))
             }
 
@@ -319,7 +319,7 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                 }
                 if (visible.isEmpty()) {
                     item {
-                        Text("No chats found.", color = Yozakura.Dim, fontSize = 13.sp,
+                        Text("No chats found.", color = Yozakura.Dim, fontSize = 13.sp, lineHeight = 18.sp,
                              modifier = Modifier.padding(vertical = 16.dp))
                     }
                 }
@@ -465,7 +465,7 @@ private fun ChatRow(
             }
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text(chatTime(chat.updatedAt), color = Yozakura.Dim, fontSize = 10.sp)
+                Text(chatTime(chat.updatedAt), color = Yozakura.Dim, fontSize = 10.sp, lineHeight = 14.sp)
                 Spacer(Modifier.height(5.dp))
                 if (unread) {
                     Box(

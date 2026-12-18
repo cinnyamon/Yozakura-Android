@@ -94,7 +94,7 @@ fun OnboardingScreen(nav: NavHostController, vm: ChatViewModel) {
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
-            Text("Get started", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text("Get started", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 21.sp)
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -111,12 +111,12 @@ private fun Step(n: Int, title: String, body: String) {
     ) {
         Text(
             "$n",
-            color = Yozakura.Blossom, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            color = Yozakura.Blossom, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.width(34.dp),
             textAlign = TextAlign.Center,
         )
         Column {
-            Text(title, color = Yozakura.Paper, fontSize = 14.sp,
+            Text(title, color = Yozakura.Paper, fontSize = 14.sp, lineHeight = 19.sp,
                  fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
             Text(body, color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 18.sp)

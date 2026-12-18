@@ -56,7 +56,7 @@ fun LogScreen(nav: NavHostController, vm: ChatViewModel) {
         }
 
         if (log.isEmpty()) {
-            Text("Nothing sent yet.", color = Yozakura.Dim, fontSize = 13.sp,
+            Text("Nothing sent yet.", color = Yozakura.Dim, fontSize = 13.sp, lineHeight = 18.sp,
                  modifier = Modifier.padding(top = 12.dp))
         }
 
@@ -77,16 +77,16 @@ fun LogScreen(nav: NavHostController, vm: ChatViewModel) {
                         drawCircle(if (entry.ok) Yozakura.Jade else Yozakura.EmberHi)
                     }
                     Spacer(Modifier.size(10.dp))
-                    Text(entry.time, color = Yozakura.Dim, fontSize = 12.sp)
+                    Text(entry.time, color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp)
                     Spacer(Modifier.size(12.dp))
                     Text(entry.action,
                          color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
-                         fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                         fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
                     Text(
                         entry.via,
                         color = if (entry.via == "ble") Yozakura.Jade else Yozakura.Lantern,
-                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
                     )
                 }
             }

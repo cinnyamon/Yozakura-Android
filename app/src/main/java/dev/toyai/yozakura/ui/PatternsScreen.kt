@@ -68,7 +68,7 @@ fun PatternsScreen(nav: NavHostController, vm: ChatViewModel) {
 
         if (list.isEmpty()) {
             Text("No saved patterns yet. Ask a companion to build one.",
-                 color = Yozakura.Dim, fontSize = 13.sp,
+                 color = Yozakura.Dim, fontSize = 13.sp, lineHeight = 18.sp,
                  modifier = Modifier.padding(top = 12.dp))
         }
 
@@ -130,7 +130,7 @@ private fun PatternCard(
                 Text(
                     p.name,
                     color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 14.sp,
+                    fontSize = 14.sp, lineHeight = 19.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -152,7 +152,7 @@ private fun PatternCard(
                 append(" · ")
                 append("${p.steps.size} steps")
             }
-            Text(meta, color = Yozakura.Dim, fontSize = 12.sp)
+            Text(meta, color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp)
 
             Spacer(Modifier.height(8.dp))
 
@@ -184,7 +184,7 @@ private fun PatternCard(
                 )
                 Text(
                     "${p.speed}x",
-                    color = Yozakura.Paper, fontSize = 12.sp,
+                    color = Yozakura.Paper, fontSize = 12.sp, lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.width(34.dp),
                 )

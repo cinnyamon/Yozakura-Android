@@ -174,9 +174,9 @@ private fun HubRow(
                  modifier = Modifier.size(19.dp))
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(title, color = Yozakura.Paper, fontSize = 14.sp,
+            Text(title, color = Yozakura.Paper, fontSize = 14.sp, lineHeight = 19.sp,
                  fontWeight = FontWeight.SemiBold)
-            Text(blurb, color = Yozakura.Dim, fontSize = 11.sp)
+            Text(blurb, color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp)
         }
         Icon(Lucide.ChevronRight, contentDescription = null, tint = Yozakura.Dim,
              modifier = Modifier.size(18.dp))
@@ -250,13 +250,13 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
     Panel("Connection") {
         ModeCard(
             "Direct",
-            "Talk straight to LM Studio or llama.cpp on your PC. Chats stay on this phone.",
+            "LM Studio or llama.cpp; chats stay on this phone.",
             selected = direct,
         ) { vm.setConnectionMode("direct") }
         Spacer(Modifier.height(8.dp))
         ModeCard(
             "Yozakura server",
-            "Use a Yozakura backend. Chats are kept on the server.",
+            "Yozakura backend; chats sync with the web client.",
             selected = !direct,
         ) { vm.setConnectionMode("server") }
     }
@@ -271,11 +271,11 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
             Text(
                 if (health != null) "Connected" else "Not connected",
                 color = if (health != null) Yozakura.Jade else Yozakura.Blush,
-                fontSize = 13.sp,
+                fontSize = 13.sp, lineHeight = 18.sp,
             )
         }
         if (health != null) {
-            Text(health!!, color = Yozakura.Dim, fontSize = 11.sp,
+            Text(health!!, color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
                  maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(10.dp))
@@ -343,7 +343,7 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
         }
         if (saved) {
             Spacer(Modifier.height(6.dp))
-            Text("Saved.", color = Yozakura.Jade, fontSize = 12.sp)
+            Text("Saved.", color = Yozakura.Jade, fontSize = 12.sp, lineHeight = 16.sp)
         }
     }
 
@@ -370,9 +370,9 @@ private fun ModeCard(title: String, blurb: String, selected: Boolean, onClick: (
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Yozakura.Paper, fontSize = 13.sp,
+            Text(title, color = Yozakura.Paper, fontSize = 13.sp, lineHeight = 18.sp,
                  fontWeight = FontWeight.SemiBold)
-            Text(blurb, color = Yozakura.Dim, fontSize = 11.sp)
+            Text(blurb, color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp)
         }
         if (selected) {
             Icon(Lucide.Check, contentDescription = null,
@@ -414,10 +414,10 @@ private fun BluetoothRow(onBtTick: () -> Unit) {
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.size(8.dp))
-        Text("Status", color = Yozakura.Paper, fontSize = 14.sp,
+        Text("Status", color = Yozakura.Paper, fontSize = 14.sp, lineHeight = 19.sp,
              fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.weight(1f))
-        Text(statusText, color = statusColor, fontSize = 12.sp)
+        Text(statusText, color = statusColor, fontSize = 12.sp, lineHeight = 16.sp)
     }
 
     if (ready) return
@@ -475,8 +475,8 @@ private fun DeviceBody(vm: ChatViewModel) {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(profile.name, color = Yozakura.Paper,
-                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(profile.blurb, color = Yozakura.Dim, fontSize = 11.sp)
+                         fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(profile.blurb, color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp)
                 }
                 if (selected) {
                     Icon(Lucide.Check, contentDescription = null,
@@ -487,7 +487,7 @@ private fun DeviceBody(vm: ChatViewModel) {
         }
 
         if (deviceId == "lovespouse") {
-            Text("Prefix family", color = Yozakura.Dim, fontSize = 11.sp,
+            Text("Prefix family", color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
                  fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Row(
@@ -500,7 +500,7 @@ private fun DeviceBody(vm: ChatViewModel) {
                     Text(
                         label,
                         color = if (on) Yozakura.Blossom else Yozakura.Soft,
-                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(chipShape)
                             .background(if (on) Yozakura.Blossom.copy(alpha = 0.12f) else Yozakura.Panel)
@@ -522,7 +522,7 @@ private fun DeviceBody(vm: ChatViewModel) {
             Text(
                 "Not sure? Keep Auto: Yozakura tries every known family " +
                     "until one responds.",
-                color = Yozakura.Dim, fontSize = 11.sp,
+                color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
             )
         }
     }
@@ -532,7 +532,7 @@ private fun DeviceBody(vm: ChatViewModel) {
         Text(
             "Sends one speed-1 pulse over this phone's Bluetooth so you can " +
                 "check the toy responds.",
-            color = Yozakura.Dim, fontSize = 12.sp,
+            color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp,
         )
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -551,7 +551,7 @@ private fun DeviceBody(vm: ChatViewModel) {
             ) { Text("Send speed 1") }
             testResult?.let {
                 Spacer(Modifier.size(10.dp))
-                Text(it, color = Yozakura.Jade, fontSize = 12.sp)
+                Text(it, color = Yozakura.Jade, fontSize = 12.sp, lineHeight = 16.sp)
             }
         }
     }
@@ -574,12 +574,12 @@ private fun PlaybackBody(vm: ChatViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Keep running in background", color = Yozakura.Paper,
-                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                     fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "Patterns keep playing and the toy keeps responding when " +
                         "you leave the app. Shows a quiet ongoing notification " +
                         "and keeps the CPU awake.",
-                    color = Yozakura.Dim, fontSize = 12.sp,
+                    color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp,
                 )
             }
             Spacer(Modifier.size(10.dp))
@@ -610,12 +610,12 @@ private fun AppearanceBody(vm: ChatViewModel) {
     Panel("Colors") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Material You", color = Yozakura.Paper, fontSize = 14.sp,
+                Text("Material You", color = Yozakura.Paper, fontSize = 14.sp, lineHeight = 19.sp,
                      fontWeight = FontWeight.SemiBold)
                 Text(
                     if (supported) "Colors from your wallpaper."
                     else "Needs Android 12 or newer.",
-                    color = Yozakura.Dim, fontSize = 12.sp,
+                    color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp,
                 )
             }
             Switch(
