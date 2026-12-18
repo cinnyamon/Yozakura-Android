@@ -469,18 +469,27 @@ private fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
 }
 
 /**
- * A drawn signal for a constant speed: a pulse train that gets taller and
- * faster as the speed rises, so 1, 2 and 3 read as one signal growing.
+ * A drawn signal for a constant speed: a smooth analog wave, taller and denser
+ * as the speed rises. Square pulses would read as pattern P9, so the speeds
+ * stay in the sine family no pattern uses.
  */
 private fun speedWave(action: String): List<WaveSeg> {
-    val (level, cycles) = when (action) {
-        "speed3" -> 0.95f to 4
-        "speed2" -> 0.6f to 3
-        else -> 0.3f to 2
+    val amp = when (action) {
+        "speed3" -> 0.45f
+        "speed2" -> 0.32f
+        else -> 0.2f
     }
-    return List(cycles) {
-        listOf(WaveSeg(level, level, 500), WaveSeg(0.06f, 0.06f, 500))
-    }.flatten()
+    val cycles = when (action) {
+        "speed3" -> 4f
+        "speed2" -> 3f
+        else -> 2f
+    }
+    val n = 64
+    return (0 until n).map { i ->
+        val a = 0.5f + amp * kotlin.math.sin(2.0 * Math.PI * cycles * i / n).toFloat()
+        val b = 0.5f + amp * kotlin.math.sin(2.0 * Math.PI * cycles * (i + 1) / n).toFloat()
+        WaveSeg(a, b, 10)
+    }
 }
 
 /**
