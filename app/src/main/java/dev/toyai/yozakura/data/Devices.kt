@@ -26,7 +26,7 @@ object Devices {
     val CLASSIC = DeviceProfile(
         id = "classic",
         name = "Original toy",
-        blurb = "The MuSe-style vibration toy: three speeds plus six built-in patterns.",
+        blurb = "MuSe-style vibration toy: three speeds plus six patterns.",
         groups = listOf(
             DeviceGroup("Speed", (1..3).map { ToyAction("speed$it", "Speed $it") }),
             DeviceGroup("Patterns", (4..9).map { ToyAction("pattern$it", "Pattern $it") }),

@@ -16,6 +16,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,7 +42,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,7 +69,7 @@ import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Vibrate
 import com.composables.icons.lucide.Wifi
 import dev.toyai.yozakura.data.ToyBle
-import kotlinx.coroutines.launch
+
 
 /**
  * Setup, split into quiet category pages so nothing feels cluttered:
@@ -138,7 +139,7 @@ private fun SettingsHub(onOpen: (String) -> Unit) {
              modifier = Modifier.padding(bottom = 14.dp))
         HubRow(Lucide.Wifi, "Connectivity", "Server address, connection and Bluetooth",
             "connectivity", onOpen)
-        HubRow(Lucide.Vibrate, "Device", "Toy family, prefix targeting and a test pulse",
+        HubRow(Lucide.Vibrate, "Device", "Toy family and prefix targeting",
             "device", onOpen)
         HubRow(Lucide.Play, "Playback", "Keep patterns playing in the background",
             "playback", onOpen)
@@ -381,7 +382,7 @@ private fun ModeCard(title: String, blurb: String, selected: Boolean, onClick: (
     }
 }
 
-/** Bluetooth status plus the two fix buttons, only when something is missing. */
+/** Bluetooth state with its fix button inline, only when something is missing. */
 @Composable
 private fun BluetoothRow(onBtTick: () -> Unit) {
     val context = LocalContext.current
@@ -414,18 +415,12 @@ private fun BluetoothRow(onBtTick: () -> Unit) {
             modifier = Modifier.size(16.dp),
         )
         Spacer(Modifier.size(8.dp))
-        Text("Status", color = Yozakura.Paper, fontSize = 14.sp, lineHeight = 19.sp,
-             fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
         Text(statusText, color = statusColor, fontSize = 12.sp, lineHeight = 16.sp)
-    }
-
-    if (ready) return
-    Spacer(Modifier.height(10.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.weight(1f))
         if (supported && !enabled) {
             Button(
                 onClick = { runCatching { context.startActivity(ToyBle.enableIntent()) } },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Yozakura.Panel2, contentColor = Yozakura.Paper,
                 ),
@@ -436,6 +431,7 @@ private fun BluetoothRow(onBtTick: () -> Unit) {
         ) {
             Button(
                 onClick = { permissionLauncher.launch(missing.toTypedArray()) },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Yozakura.Panel2, contentColor = Yozakura.Paper,
                 ),
@@ -448,12 +444,9 @@ private fun BluetoothRow(onBtTick: () -> Unit) {
 
 @Composable
 private fun DeviceBody(vm: ChatViewModel) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val deviceId by vm.deviceId.collectAsState()
     val prefix by vm.lovespousePrefix.collectAsState()
     val familyNames = listOf("wbMSE", "wb#C", "wb8a5E", "wb96e5", "wbeb67")
-    var testResult by remember { mutableStateOf<String?>(null) }
 
     Panel("Toy family") {
         dev.toyai.yozakura.data.Devices.ALL.forEach { profile ->
@@ -520,41 +513,12 @@ private fun DeviceBody(vm: ChatViewModel) {
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "Not sure? Keep Auto: Yozakura tries every known family " +
-                    "until one responds.",
+                "Keep Auto to try every known family until one responds.",
                 color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
             )
         }
     }
 
-    Spacer(Modifier.height(14.dp))
-    Panel("Test pulse") {
-        Text(
-            "Sends one speed-1 pulse over this phone's Bluetooth so you can " +
-                "check the toy responds.",
-            color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp,
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = {
-                    testResult = null
-                    scope.launch {
-                        val ok = ToyBle.send(context, "speed1")
-                        testResult = if (ok) "Sent" else "Failed"
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Yozakura.Jade.copy(alpha = 0.15f),
-                    contentColor = Yozakura.Jade,
-                ),
-            ) { Text("Send speed 1") }
-            testResult?.let {
-                Spacer(Modifier.size(10.dp))
-                Text(it, color = Yozakura.Jade, fontSize = 12.sp, lineHeight = 16.sp)
-            }
-        }
-    }
 }
 
 // ----------------------------------------------------------------- playback
@@ -576,9 +540,7 @@ private fun PlaybackBody(vm: ChatViewModel) {
                 Text("Keep running in background", color = Yozakura.Paper,
                      fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Patterns keep playing and the toy keeps responding when " +
-                        "you leave the app. Shows a quiet ongoing notification " +
-                        "and keeps the CPU awake.",
+                    "Patterns keep playing when the app is closed.",
                     color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp,
                 )
             }
