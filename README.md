@@ -8,6 +8,9 @@ This project was done with the help of locally ran AI. So expect some bugs or is
 Package `dev.toyai.yozakura`, minSdk 26, target/compileSdk 35.
 Kotlin + Jetpack Compose
 
+## Run the Server on your PC
+Go to [Yozakura Server](https://github.com/cinnyamon/Yozakura-Server) and follow the instructions from there.
+
 ## Download
 
 Grab the latest `Yozakura.apk` from the
