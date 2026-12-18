@@ -276,8 +276,8 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
             )
         }
         if (health != null) {
-            Text(health!!, color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
-                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(prettyModel(health!!), color = Yozakura.Dim, fontSize = 11.sp,
+                 lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
@@ -351,6 +351,12 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
     Spacer(Modifier.height(14.dp))
     Panel("Bluetooth") { BluetoothRow(onBtTick) }
 }
+
+/** Loaded-model strings are full filesystem paths; show just the model name. */
+private fun prettyModel(raw: String): String =
+    raw.substringAfterLast('/')
+        .removeSuffix(".gguf")
+        .replace(Regex("-\\d{5}-of-\\d{5}$"), "")
 
 /** One selectable connection-mode card, same shape as the toy family rows. */
 @Composable

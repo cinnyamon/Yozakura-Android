@@ -331,10 +331,14 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                         selected = selected == lane.action,
                         onClick = { toggle(lane.action) },
                         viz = { m ->
-                            WaveIcon(
-                                action = lane.action,
+                            SpeedViz(
+                                level = when (lane.action) {
+                                    "speed3" -> 1f
+                                    "speed2" -> 0.65f
+                                    else -> 0.35f
+                                },
+                                color = if (selected == lane.action) lane.color else Yozakura.Soft,
                                 modifier = m.height(36.dp),
-                                tint = if (selected == lane.action) lane.color else Yozakura.Soft,
                             )
                         },
                     )
@@ -433,7 +437,23 @@ private fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
         GroupLabel("VIBRATION")
         (1..9).chunked(3).forEach { trio ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                trio.forEach { n -> tile(Modifier.weight(1f), "v$n", "$n", Yozakura.Blossom) }
+                trio.forEach { n ->
+                    GridButton(
+                        modifier = Modifier.weight(1f),
+                        big = "$n",
+                        color = Yozakura.Blossom,
+                        selected = selected == "v$n",
+                        onClick = { onToggle("v$n") },
+                        viz = { m ->
+                            SpeedViz(
+                                level = n / 9f,
+                                color = if (selected == "v$n") Yozakura.Blossom
+                                      else Yozakura.Soft,
+                                modifier = m.height(32.dp),
+                            )
+                        },
+                    )
+                }
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -447,6 +467,34 @@ private fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
             tile(Modifier.weight(1f), "heat_on", "ON", Yozakura.Ember)
             tile(Modifier.weight(1f), "heat_off", "OFF", Yozakura.Soft)
         }
+    }
+}
+
+/**
+ * Level meter for constant-level actions (a speed, a vibration mode): a faint
+ * baseline, a soft fill under the level line and the crisp line itself. A flat
+ * waveform on its own reads as a misaligned dash, so every cell gets the same
+ * baseline to measure against.
+ */
+@Composable
+private fun SpeedViz(level: Float, color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val pad = 3.dp.toPx()
+        val base = h - pad
+        val y = pad + (base - pad) * (1f - level.coerceIn(0f, 1f))
+        drawLine(
+            Yozakura.Soft.copy(alpha = 0.22f),
+            Offset(pad, base), Offset(w - pad, base),
+            1.dp.toPx(), cap = StrokeCap.Round,
+        )
+        drawRect(
+            color.copy(alpha = 0.10f),
+            Offset(pad, y),
+            androidx.compose.ui.geometry.Size(w - 2 * pad, base - y),
+        )
+        drawLine(color, Offset(pad, y), Offset(w - pad, y), 2.dp.toPx(), cap = StrokeCap.Round)
     }
 }
 
