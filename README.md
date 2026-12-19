@@ -5,6 +5,8 @@ An open-source companion app that can be used with LoveSpouse compatible toys* a
 
 This project was done with the help of locally ran AI. So expect some bugs or issues. Also i've build this project for myself and decided to open source it, I only have 1 LoveSpouse toy available which i initially built this project for and then decided on a whim to allow the rest to be connected too. The rest of the device protocols are available thanks to the [Love Spouse Controller](https://github.com/hirusha-adi/love-spouse-controller) project on github.
 
+*untested toys/features
+
 Package `dev.toyai.yozakura`, minSdk 26, target/compileSdk 35.
 Kotlin + Jetpack Compose
 
