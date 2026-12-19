@@ -56,7 +56,7 @@ fun OnboardingScreen(nav: NavHostController, vm: ChatViewModel) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "A companion that can also move you.",
+            "Talk to your personal Waifu in a lewd way.",
             color = Yozakura.Soft, fontSize = 13.sp, textAlign = TextAlign.Center,
             lineHeight = 20.sp,
         )
@@ -71,11 +71,10 @@ fun OnboardingScreen(nav: NavHostController, vm: ChatViewModel) {
                 "your firewall so your phone can reach it.")
         Step(3, "Point the app at your PC",
             "Open Setup, under Connectivity enter http://YOUR-PC-IP:1234/v1 " +
-                "(Direct mode is already selected) and tap Test. The green dot " +
-                "means you are connected.")
+                "(Direct mode is already selected) and tap Test.")
         Step(4, "Pick your device",
             "Under Device in Setup, choose your toy family, allow Bluetooth, " +
-                "and keep your phone close to the toy when you play.")
+                "and keep your phone relatively close to the toy when you play.")
 
         Spacer(Modifier.height(34.dp))
         Button(
