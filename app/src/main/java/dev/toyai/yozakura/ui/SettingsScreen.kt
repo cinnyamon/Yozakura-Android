@@ -242,9 +242,19 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
     @Suppress("UNUSED_EXPRESSION") btTick
     val health by vm.health.collectAsState()
     val mode by vm.connectionMode.collectAsState()
+    val backend by vm.modelBackend.collectAsState()
     val direct = mode == "direct"
-    var url by remember(mode) {
-        mutableStateOf(if (direct) vm.settings.modelServerUrl else vm.settings.baseUrl)
+    // The URL field only applies to Custom (direct) and Server mode; presets
+    // keep their own saved address, so the field resets when the preset changes.
+    var url by remember(mode, backend) {
+        mutableStateOf(
+            when {
+                !direct -> vm.settings.baseUrl
+                backend == "llamacpp" -> vm.settings.llamaCppUrl
+                backend == "custom" -> vm.settings.modelServerUrl
+                else -> vm.settings.lmStudioUrl
+            }
+        )
     }
     var saved by remember { mutableStateOf(false) }
 
@@ -280,46 +290,61 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
                  lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it; saved = false },
-            label = {
-                Text(if (direct) "Model server URL" else "Server URL", color = Yozakura.Dim)
-            },
-            singleLine = true,
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Yozakura.Panel,
-                unfocusedContainerColor = Yozakura.Panel,
-                focusedIndicatorColor = Yozakura.Blossom,
-                unfocusedIndicatorColor = Yozakura.Line,
-                cursorColor = Yozakura.Blossom,
-                focusedTextColor = Yozakura.Paper,
-                unfocusedTextColor = Yozakura.Paper,
-                focusedLabelColor = Yozakura.Blossom,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        )
         if (direct) {
-            Spacer(Modifier.height(6.dp))
+            // Preset option group: each backend remembers its own address, so
+            // switching never needs retyping an IP. Only Custom reveals the URL.
+            ModeCard("LM Studio", "Runs on your PC, default port 1234.",
+                backend == "lmstudio") { vm.setModelBackend("lmstudio") }
+            Spacer(Modifier.height(8.dp))
+            ModeCard("llama.cpp", "llama-server, default port 8080.",
+                backend == "llamacpp") { vm.setModelBackend("llamacpp") }
+            Spacer(Modifier.height(8.dp))
+            ModeCard("Custom", "Any OpenAI-compatible address.",
+                backend == "custom") { vm.setModelBackend("custom") }
+        }
+        if (!direct || backend == "custom") {
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it; saved = false },
+                label = {
+                    Text(if (direct) "Model server URL" else "Server URL", color = Yozakura.Dim)
+                },
+                singleLine = true,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Yozakura.Panel,
+                    unfocusedContainerColor = Yozakura.Panel,
+                    focusedIndicatorColor = Yozakura.Blossom,
+                    unfocusedIndicatorColor = Yozakura.Line,
+                    cursorColor = Yozakura.Blossom,
+                    focusedTextColor = Yozakura.Paper,
+                    unfocusedTextColor = Yozakura.Paper,
+                    focusedLabelColor = Yozakura.Blossom,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            Spacer(Modifier.height(8.dp))
             Text(
-                "LM Studio: http://PC-IP:1234/v1" +
-                    "\nllama.cpp: http://PC-IP:8080/v1",
+                "Using " + if (backend == "llamacpp") vm.settings.llamaCppUrl
+                          else vm.settings.lmStudioUrl,
                 color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = {
-                    val u = url.trim().trimEnd('/')
                     if (direct) {
-                        vm.settings.modelServerUrl = u
+                        if (backend == "custom") vm.setModelUrl(url) else vm.init()
                     } else {
+                        val u = url.trim().trimEnd('/')
                         vm.settings.baseUrl = u
                         ServiceLocator.api.baseUrl = u
+                        vm.clearError()
+                        vm.refreshChats()
                     }
-                    vm.clearError()
-                    vm.refreshChats()
                     saved = true
                 },
                 colors = ButtonDefaults.buttonColors(
@@ -328,14 +353,15 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
             ) { Text("Save") }
             Button(
                 onClick = {
-                    val u = url.trim().trimEnd('/')
                     if (direct) {
-                        vm.settings.modelServerUrl = u
+                        if (backend == "custom") vm.setModelUrl(url)
+                        vm.init()
                     } else {
+                        val u = url.trim().trimEnd('/')
                         vm.settings.baseUrl = u
                         ServiceLocator.api.baseUrl = u
+                        vm.init()
                     }
-                    vm.init()
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Yozakura.Panel2, contentColor = Yozakura.Paper,
@@ -532,6 +558,7 @@ private fun DeviceBody(vm: ChatViewModel) {
 @Composable
 private fun PlaybackBody(vm: ChatViewModel) {
     var bg by remember { mutableStateOf(vm.settings.backgroundKeepAlive) }
+    var overlay by remember { mutableStateOf(vm.settings.overlayEnabled) }
     val context = LocalContext.current
     val needsNotif = Build.VERSION.SDK_INT >= 33 &&
         context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
@@ -539,6 +566,15 @@ private fun PlaybackBody(vm: ChatViewModel) {
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { vm.setBackgroundKeepAlive(true); bg = true }
+    // Launch the system "display over other apps" page; when the user returns,
+    // read back whether the grant actually happened before flipping the toggle.
+    val overlayLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val granted = FloatingControl.canDraw(context)
+        vm.settings.overlayEnabled = granted
+        overlay = granted
+    }
 
     Panel("Background playback") {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -558,6 +594,43 @@ private fun PlaybackBody(vm: ChatViewModel) {
                     if (on && needsNotif) notifLauncher.launch(
                         android.Manifest.permission.POST_NOTIFICATIONS
                     ) else vm.setBackgroundKeepAlive(on)
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Yozakura.Ink,
+                    checkedTrackColor = Yozakura.Blossom,
+                ),
+            )
+        }
+    }
+
+    Spacer(Modifier.height(14.dp))
+    Panel("Floating control") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Show over other apps", color = Yozakura.Paper,
+                     fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "A small pause card with the live waveform appears when you leave the app.",
+                    color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp,
+                )
+            }
+            Spacer(Modifier.size(10.dp))
+            Switch(
+                checked = overlay,
+                onCheckedChange = { on ->
+                    if (on) {
+                        if (FloatingControl.canDraw(context)) {
+                            vm.settings.overlayEnabled = true
+                            overlay = true
+                        } else {
+                            runCatching {
+                                overlayLauncher.launch(FloatingControl.requestIntent(context))
+                            }
+                        }
+                    } else {
+                        vm.settings.overlayEnabled = false
+                        overlay = false
+                    }
                 },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Yozakura.Ink,

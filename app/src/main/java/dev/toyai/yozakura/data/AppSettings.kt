@@ -23,11 +23,45 @@ class AppSettings(context: Context) {
         get() = prefs.getString("connection_mode", "server") ?: "server"
         set(value) = prefs.edit().putString("connection_mode", value).apply()
 
-    /** Model server URL used in direct mode (no /v1 suffix needed). */
+    /** Model server URL used in direct mode (no /v1 suffix needed). Doubles as the custom URL. */
     var modelServerUrl: String
         get() = prefs.getString("model_server_url", "http://10.0.2.2:1234/v1")
             ?: "http://10.0.2.2:1234/v1"
         set(value) = prefs.edit().putString("model_server_url", value).apply()
+
+    /**
+     * Which direct-mode backend the app talks to: "lmstudio", "llamacpp" or
+     * "custom". Each preset remembers its own address so switching never
+     * requires retyping an IP.
+     */
+    var modelBackend: String
+        get() = prefs.getString("model_backend", "lmstudio") ?: "lmstudio"
+        set(value) = prefs.edit().putString("model_backend", value).apply()
+
+    /** Saved LM Studio address (OpenAI-compatible, port 1234 by default). */
+    var lmStudioUrl: String
+        get() = prefs.getString("lm_studio_url", "http://10.0.2.2:1234/v1")
+            ?: "http://10.0.2.2:1234/v1"
+        set(value) = prefs.edit().putString("lm_studio_url", value).apply()
+
+    /** Saved llama.cpp server address (port 8080 by default). */
+    var llamaCppUrl: String
+        get() = prefs.getString("llama_cpp_url", "http://10.0.2.2:8080/v1")
+            ?: "http://10.0.2.2:8080/v1"
+        set(value) = prefs.edit().putString("llama_cpp_url", value).apply()
+
+    /** The address the direct engine should use for the selected backend. */
+    val activeModelUrl: String
+        get() = when (modelBackend) {
+            "llamacpp" -> llamaCppUrl
+            "custom" -> modelServerUrl
+            else -> lmStudioUrl
+        }
+
+    /** Show the floating pause/pattern control over other apps when backgrounded. */
+    var overlayEnabled: Boolean
+        get() = prefs.getBoolean("overlay_enabled", false)
+        set(value) = prefs.edit().putBoolean("overlay_enabled", value).apply()
 
     var dynamicColors: Boolean
         get() = prefs.getBoolean("dynamic_colors", false)

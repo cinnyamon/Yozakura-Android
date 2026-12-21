@@ -51,6 +51,9 @@ import dev.toyai.yozakura.ui.Yozakura
 import dev.toyai.yozakura.ui.YozakuraTheme
 
 class MainActivity : ComponentActivity() {
+    /** Kept so the lifecycle hooks can hand the view model to the overlay. */
+    private var vm: ChatViewModel? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -61,11 +64,27 @@ class MainActivity : ComponentActivity() {
             )
         }
         setContent {
-            val vm: ChatViewModel = viewModel()
-            val dynamic by vm.dynamicColors.collectAsState()
+            val viewModel: ChatViewModel = viewModel()
+            vm = viewModel
+            val dynamic by viewModel.dynamicColors.collectAsState()
             YozakuraTheme(dynamicColors = dynamic) {
-                YozakuraApp(vm)
+                YozakuraApp(viewModel)
             }
+        }
+    }
+
+    // The floating control appears when the user leaves the app and disappears
+    // when they come back, so it never covers the app they are using.
+    override fun onStart() {
+        super.onStart()
+        dev.toyai.yozakura.ui.FloatingControl.hide()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val settings = dev.toyai.yozakura.data.AppSettings(this)
+        if (settings.overlayEnabled) {
+            dev.toyai.yozakura.ui.FloatingControl.show(this, vm ?: return)
         }
     }
 }

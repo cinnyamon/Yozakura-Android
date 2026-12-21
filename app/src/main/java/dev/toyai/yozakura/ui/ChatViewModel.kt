@@ -44,6 +44,12 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     val connectionMode = MutableStateFlow("server")
     val isDirect: Boolean get() = connectionMode.value == "direct"
 
+    /** Which direct-mode preset is active: lmstudio / llamacpp / custom. */
+    val modelBackend = MutableStateFlow("lmstudio")
+
+    /** True while playback is paused (pattern or single action held). */
+    val paused = MutableStateFlow(false)
+
     /** Last model detected on the direct-mode server; null = auto-detect. */
     private var directModel: String? = null
 
@@ -107,6 +113,26 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         init()
     }
 
+    /** Switch the direct-mode preset (LM Studio / llama.cpp / custom). */
+    fun setModelBackend(backend: String) {
+        settings.modelBackend = backend
+        modelBackend.value = backend
+        directModel = null
+        init()
+    }
+
+    /** Write the URL field for whichever preset is currently selected. */
+    fun setModelUrl(url: String) {
+        val u = url.trim().trimEnd('/')
+        when (settings.modelBackend) {
+            "llamacpp" -> settings.llamaCppUrl = u
+            "custom" -> settings.modelServerUrl = u
+            else -> settings.lmStudioUrl = u
+        }
+        directModel = null
+        init()
+    }
+
     /**
      * Avatar drawable for a character in direct mode (bundled art); null in
      * server mode, where avatars arrive as backend URLs.
@@ -144,6 +170,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     fun init() {
         api.baseUrl = settings.baseUrl
         connectionMode.value = settings.connectionMode
+        modelBackend.value = settings.modelBackend
         dynamicColors.value = settings.dynamicColors
         pinned.value = settings.pinnedIds()
         deviceId.value = settings.deviceId
@@ -171,7 +198,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             characters.value = Characters.all.map { it.toInfo() }
             primeMessageCaches(fetchChats())
             directModel = runCatching {
-                DirectEngine.detectLoadedModel(settings.modelServerUrl)
+                DirectEngine.detectLoadedModel(settings.activeModelUrl)
             }.getOrNull()
             health.value = directModel
             return
@@ -269,7 +296,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             val character = Characters.get(stored?.characterId)
             DirectEngine.streamChat(
                 scope = viewModelScope,
-                baseUrl = settings.modelServerUrl,
+                baseUrl = settings.activeModelUrl,
                 model = directModel,
                 systemPrompt = character.systemPrompt,
                 temperature = character.temperature,
@@ -555,12 +582,16 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         patternJob?.cancel()
         val sp = speed.coerceIn(0.25f, 4f)
         playingPatternId.value = p.id
+        paused.value = false
+        heldAction = null
         patternJob = viewModelScope.launch {
             val seq = if (p.randomOrder) p.steps.shuffled() else p.steps
             val effInterval = (p.intervalMs / sp).toLong().coerceAtLeast(50L)
             val totalMs = (p.durationMs / sp).toLong().coerceAtLeast(effInterval)
             var elapsed = (fromFrac.coerceIn(0f, 1f) * totalMs).toLong()
             while (isActive) {
+                // While paused, hold the timeline without advancing or firing.
+                if (paused.value) { delay(120); continue }
                 if (elapsed >= totalMs) {
                     if (loop) elapsed = 0 else break
                 }
@@ -575,14 +606,39 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                 playingPatternId.value = null
                 patternHead.value = 0f
                 runningAction.value = null
+                paused.value = false
                 dispatchMotor("off")
             }
+        }
+    }
+
+    /** Single action remembered across a pause so it can be re-fired on resume. */
+    private var heldAction: String? = null
+
+    /**
+     * Pause or resume whatever is running. A playing pattern freezes its
+     * timeline; a lone speed/action is held (motor off) and re-fired on resume.
+     */
+    fun togglePause() {
+        if (paused.value) {
+            paused.value = false
+            val held = heldAction
+            if (playingPatternId.value == null && held != null) {
+                runningAction.value = held
+                viewModelScope.launch { dispatchMotor(held) }
+            }
+        } else {
+            if (playingPatternId.value == null) heldAction = runningAction.value
+            paused.value = true
+            viewModelScope.launch { dispatchMotor("off") }
         }
     }
 
     fun stopPattern() {
         patternJob?.cancel()
         patternJob = null
+        paused.value = false
+        heldAction = null
         if (playingPatternId.value != null) {
             playingPatternId.value = null
             runningAction.value = null

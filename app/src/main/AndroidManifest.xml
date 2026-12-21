@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Floating pause/pattern control drawn over other apps while backgrounded. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <!-- Local-only backend (emulator 10.0.2.2 / Tailscale / LAN): cleartext HTTP is intentional. -->
     <application
         android:label="Yozakura"
