@@ -68,15 +68,23 @@ object DirectEngine {
             val loaded = models.firstOrNull {
                 it.jsonObject["state"]?.jsonPrimitive?.contentOrNull == "loaded"
             }
-            (loaded ?: models.firstOrNull())?.jsonObject?.get("id")
-                ?.jsonPrimitive?.contentOrNull
+            (loaded ?: models.firstOrNull())?.jsonObject?.modelId()
         }.getOrNull()
         loadedFromNative ?: run {
-            val data = httpGet("${baseUrl.trimEnd('/')}/models")["data"]?.jsonArray
+            val body = httpGet("${baseUrl.trimEnd('/')}/models")
+            // OpenAI calls the list "data" with an "id" per model; llama.cpp
+            // builds call it "models" with "name"/"model". Accept both.
+            val data = body["data"]?.jsonArray ?: body["models"]?.jsonArray
                 ?: return@withContext null
-            data.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+            data.firstOrNull()?.jsonObject?.modelId()
         }
     }
+
+    /** The identifier of one listed model, whatever spelling the server uses. */
+    private fun JsonObject.modelId(): String? =
+        listOf("id", "name", "model").firstNotNullOfOrNull { field ->
+            this[field]?.jsonPrimitive?.contentOrNull
+        }
 
     private fun httpGet(url: String): JsonObject {
         http.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->

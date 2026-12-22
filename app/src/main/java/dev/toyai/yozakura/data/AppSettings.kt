@@ -20,30 +20,6 @@ class AppSettings(context: Context) {
         get() = readSecret("api_token") ?: ""
         set(value) = writeSecret("api_token", value.trim())
 
-    // ------------------------------------------------------ secret storage
-    // Secrets live under a "<name>_enc" key as a Keystore-encrypted blob.
-    // An older plaintext "<name>" key is still readable (one-time migration
-    // happens on the next write) and an undecryptable blob falls back to it.
-
-    private fun readSecret(name: String): String? {
-        prefs.getString("${name}_enc", null)?.let { enc ->
-            Secrets.decrypt(enc)?.let { return it }
-        }
-        return prefs.getString(name, null)
-    }
-
-    private fun writeSecret(name: String, value: String) {
-        val editor = prefs.edit()
-        if (value.isEmpty()) {
-            editor.remove("${name}_enc").remove(name)
-        } else {
-            val enc = Secrets.encrypt(value)
-            if (enc != null) editor.putString("${name}_enc", enc).remove(name)
-            else editor.putString(name, value) // Keystore unavailable: keep working
-        }
-        editor.apply()
-    }
-
     /**
      * "server" = talk to a Yozakura backend (chats live there), "direct" =
      * talk to an OpenAI-compatible model server (LM Studio, llama-server)
@@ -65,7 +41,8 @@ class AppSettings(context: Context) {
      * requires retyping an IP.
      */
     var modelBackend: String
-        get() = prefs.getString("model_backend", "lmstudio") ?: "lmstudio"
+        get() = prefs.getString("model_backend", null)?.takeIf { it.isNotBlank() }
+            ?: "lmstudio"
         set(value) = prefs.edit().putString("model_backend", value).apply()
 
     /** Saved LM Studio address (OpenAI-compatible, port 1234 by default). */
@@ -116,6 +93,47 @@ class AppSettings(context: Context) {
     var onboarded: Boolean
         get() = prefs.getBoolean("onboarded", false)
         set(value) = prefs.edit().putBoolean("onboarded", value).apply()
+
+    // ------------------------------------------------------ friends relay
+    /** Relay service for the friends experiment (private fork only). */
+    var relayUrl: String
+        get() = prefs.getString("relay_url", "https://yozakura.beamwatch.party")
+            ?: "https://yozakura.beamwatch.party"
+        set(value) = prefs.edit().putString("relay_url", value).apply()
+
+    var relayToken: String?
+        get() = readSecret("relay_token")
+        set(value) = writeSecret("relay_token", value ?: "")
+
+    // ------------------------------------------------------ secret storage
+    // Secrets live under a "<name>_enc" key as a Keystore-encrypted blob.
+    // An older plaintext "<name>" key is still readable (one-time migration
+    // happens on the next write) and an undecryptable blob falls back to it.
+
+    private fun readSecret(name: String): String? {
+        prefs.getString("${name}_enc", null)?.let { enc ->
+            Secrets.decrypt(enc)?.let { return it }
+        }
+        return prefs.getString(name, null)
+    }
+
+    private fun writeSecret(name: String, value: String) {
+        val editor = prefs.edit()
+        if (value.isEmpty()) {
+            editor.remove("${name}_enc").remove(name)
+        } else {
+            val enc = Secrets.encrypt(value)
+            if (enc != null) editor.putString("${name}_enc", enc).remove(name)
+            else editor.putString(name, value) // Keystore unavailable: keep working
+        }
+        editor.apply()
+    }
+
+    var relayUsername: String?
+        get() = prefs.getString("relay_username", null)
+        set(value) = prefs.edit().apply {
+            if (value == null) remove("relay_username") else putString("relay_username", value)
+        }.apply()
 
     // ------------------------------------------------------------ pins
     fun pinnedIds(): Set<String> = prefs.getStringSet("pinned_chats", emptySet()) ?: emptySet()

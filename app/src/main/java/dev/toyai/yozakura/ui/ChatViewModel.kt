@@ -213,7 +213,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         primeMessageCaches(fetchChats())
     }
 
-    private suspend fun fetchChats(): List<ChatInfo> {
+    private suspend fun fetchChats(clearError: Boolean = true): List<ChatInfo> {
         val list = if (isDirect) {
             store.all().map { store.toInfo(it) }
         } else {
@@ -223,7 +223,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             }
         }
         chats.value = list
-        error.value = null   // successful fetch clears any stale error
+        if (clearError) error.value = null   // successful fetch clears any stale error
         return list
     }
 
@@ -231,9 +231,9 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         list.forEach { chat -> if (!messagesByChat.containsKey(chat.id)) loadChat(chat.id) }
     }
 
-    fun refreshChats() {
+    fun refreshChats(clearError: Boolean = true) {
         viewModelScope.launch {
-            runCatching { fetchChats() }
+            runCatching { fetchChats(clearError) }
                 .onSuccess { primeMessageCaches(it) }
                 .onFailure { error.value = it.message }
         }
@@ -288,8 +288,10 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         val handler: (JsonObject) -> Unit = { event -> handleStreamEvent(list, turn, event) }
         val done: (String?) -> Unit = { failure ->
             streamingChat.value = null
+            // Refresh first, but never let the refresh's error-clearing wipe
+            // a turn failure: the user must see why nothing came back.
+            refreshChats(clearError = failure == null)
             if (failure != null) error.value = failure
-            refreshChats()   // titles change after a turn
         }
 
         if (isDirect) {

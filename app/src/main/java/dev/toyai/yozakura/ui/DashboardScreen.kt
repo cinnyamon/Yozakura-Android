@@ -54,16 +54,16 @@ import kotlinx.coroutines.delay
 
 private data class TrailPoint(val x: Float, val y: Float, val lane: Int, val time: Long)
 
-private data class LaneDef(val action: String, val label: String, val num: String, val color: Color)
+internal data class LaneDef(val action: String, val label: String, val num: String, val color: Color)
 
-private val lanes = listOf(
+internal val lanes = listOf(
     LaneDef("speed3", "SPEED 3", "3", Yozakura.Blossom),
     LaneDef("speed2", "SPEED 2", "2", Yozakura.Moon),
     LaneDef("speed1", "SPEED 1", "1", Yozakura.Jade),
 )
 
 /** P4..P9 - the toy's six built-in programs. */
-private val extraPatterns = listOf("pattern4", "pattern5", "pattern6", "pattern7", "pattern8", "pattern9")
+internal val extraPatterns = listOf("pattern4", "pattern5", "pattern6", "pattern7", "pattern8", "pattern9")
 
 private const val TRAIL_MS = 1400L
 private const val FIRE_THROTTLE_MS = 50L
@@ -400,7 +400,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
 
 /** Small spaced-out section label above a control group. */
 @Composable
-private fun GroupLabel(text: String) {
+internal fun GroupLabel(text: String) {
     Text(
         text, color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
         fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
@@ -413,7 +413,7 @@ private fun GroupLabel(text: String) {
  * levels and the heater, each tile showing its own wave trace.
  */
 @Composable
-private fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
+internal fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
     @Composable
     fun tile(modifier: Modifier, action: String, num: String, color: Color) {
         GridButton(
@@ -473,7 +473,7 @@ private fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
  * as the speed rises. Square pulses would read as pattern P9, so the speeds
  * stay in the sine family no pattern uses.
  */
-private fun speedWave(action: String): List<WaveSeg> {
+internal fun speedWave(action: String): List<WaveSeg> {
     val amp = when (action) {
         "speed3" -> 0.45f
         "speed2" -> 0.32f
@@ -499,7 +499,7 @@ private fun speedWave(action: String): List<WaveSeg> {
  * baseline to measure against.
  */
 @Composable
-private fun SpeedViz(level: Float, color: Color, modifier: Modifier) {
+internal fun SpeedViz(level: Float, color: Color, modifier: Modifier) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -525,7 +525,7 @@ private fun SpeedViz(level: Float, color: Color, modifier: Modifier) {
  * small number tucked in the corner to name it.
  */
 @Composable
-private fun GridButton(
+internal fun GridButton(
     modifier: Modifier,
     big: String,
     color: Color,
