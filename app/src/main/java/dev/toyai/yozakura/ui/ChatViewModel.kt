@@ -169,6 +169,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ boot & load
     fun init() {
         api.baseUrl = settings.baseUrl
+        api.apiToken = settings.apiToken
         connectionMode.value = settings.connectionMode
         modelBackend.value = settings.modelBackend
         dynamicColors.value = settings.dynamicColors

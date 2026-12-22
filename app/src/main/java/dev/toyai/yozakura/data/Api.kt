@@ -68,6 +68,10 @@ class ApiClient {
             field = value.trim().trimEnd('/')
         }
 
+    /** Shared secret for backends started with TOY_API_TOKEN; null = none. */
+    @Volatile
+    var apiToken: String? = null
+
     val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
 
     private val http = OkHttpClient.Builder()
@@ -78,6 +82,9 @@ class ApiClient {
 
     private fun request(path: String, method: String, body: String? = null): Request {
         val builder = Request.Builder().url(baseUrl + path)
+        apiToken?.takeIf { it.isNotEmpty() }?.let {
+            builder.header("Authorization", "Bearer $it")
+        }
         body?.let {
             builder.method(method, it.toRequestBody("application/json".toMediaType()))
         } ?: builder.method(method, null)
@@ -151,6 +158,11 @@ class ApiClient {
             val request = Request.Builder()
                 .url("$baseUrl/api/chat/stream")
                 .post(payload.toRequestBody("application/json".toMediaType()))
+                .apply {
+                    apiToken?.takeIf { it.isNotEmpty() }?.let {
+                        header("Authorization", "Bearer $it")
+                    }
+                }
                 .build()
             http.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) {

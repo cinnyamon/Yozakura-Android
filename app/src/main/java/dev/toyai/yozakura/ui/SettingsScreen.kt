@@ -257,6 +257,9 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
         )
     }
     var saved by remember { mutableStateOf(false) }
+    // Shared-secret token for server mode; empty means the server has no
+    // TOY_API_TOKEN configured (the common local case).
+    var token by remember { mutableStateOf(vm.settings.apiToken) }
 
     Panel("Connection") {
         ModeCard(
@@ -332,6 +335,30 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
+        if (!direct) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = token,
+                onValueChange = { token = it; saved = false },
+                label = { Text("API token", color = Yozakura.Dim) },
+                singleLine = true,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Yozakura.Panel,
+                    unfocusedContainerColor = Yozakura.Panel,
+                    focusedIndicatorColor = Yozakura.Blossom,
+                    unfocusedIndicatorColor = Yozakura.Line,
+                    cursorColor = Yozakura.Blossom,
+                    focusedTextColor = Yozakura.Paper,
+                    unfocusedTextColor = Yozakura.Paper,
+                    focusedLabelColor = Yozakura.Blossom,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                "Leave empty unless the server was started with TOY_API_TOKEN.",
+                color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 16.sp,
+            )
+        }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
@@ -341,7 +368,9 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
                     } else {
                         val u = url.trim().trimEnd('/')
                         vm.settings.baseUrl = u
+                        vm.settings.apiToken = token.trim()
                         ServiceLocator.api.baseUrl = u
+                        ServiceLocator.api.apiToken = token.trim().ifEmpty { null }
                         vm.clearError()
                         vm.refreshChats()
                     }
@@ -359,7 +388,9 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
                     } else {
                         val u = url.trim().trimEnd('/')
                         vm.settings.baseUrl = u
+                        vm.settings.apiToken = token.trim()
                         ServiceLocator.api.baseUrl = u
+                        ServiceLocator.api.apiToken = token.trim().ifEmpty { null }
                         vm.init()
                     }
                 },

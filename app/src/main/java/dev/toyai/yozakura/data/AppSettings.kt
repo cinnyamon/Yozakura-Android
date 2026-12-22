@@ -14,6 +14,11 @@ class AppSettings(context: Context) {
         get() = prefs.getString("base_url", "http://10.0.2.2:8000") ?: "http://10.0.2.2:8000"
         set(value) = prefs.edit().putString("base_url", value).apply()
 
+    /** Shared secret for the Yozakura backend (TOY_API_TOKEN); "" = none. */
+    var apiToken: String
+        get() = prefs.getString("api_token", "") ?: ""
+        set(value) = prefs.edit().putString("api_token", value.trim()).apply()
+
     /**
      * "server" = talk to a Yozakura backend (chats live there), "direct" =
      * talk to an OpenAI-compatible model server (LM Studio, llama-server)
