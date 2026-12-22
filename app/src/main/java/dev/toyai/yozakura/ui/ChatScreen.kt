@@ -29,8 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,7 +49,6 @@ import androidx.navigation.NavHostController
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.CircleStop
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Send
 import com.composables.icons.lucide.Zap
 import dev.toyai.yozakura.data.Message
 import kotlinx.coroutines.delay
@@ -150,45 +147,26 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
             }
         }
 
-        // composer - imePadding lifts it above the keyboard
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .imePadding()
+        // Composer: the shared pill composer, lifted above the keyboard.
+        // Background before imePadding so the ink also paints the strip the
+        // keyboard reserve leaves behind; the other order exposes the
+        // near-black Scaffold and leaves a seam under the input.
+        Box(
+            Modifier.fillMaxWidth()
                 .background(Yozakura.Ink)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .imePadding()
+                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
         ) {
-            TextField(
-                value = draft,
-                onValueChange = { draft = it },
-                placeholder = { Text("Say something…", color = Yozakura.Dim) },
-                enabled = streaming == null,
-                maxLines = 4,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Yozakura.Panel,
-                    unfocusedContainerColor = Yozakura.Panel,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                    cursorColor = Yozakura.Blossom,
-                    focusedTextColor = Yozakura.Paper,
-                    unfocusedTextColor = Yozakura.Paper,
-                ),
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            IconButton(
-                enabled = streaming == null && draft.isNotBlank(),
-                onClick = {
+            ChatComposer(
+                draft = draft,
+                onDraftChange = { draft = it },
+                onSend = {
                     vm.send(chatId, draft)
                     draft = ""
                 },
-            ) {
-                Icon(Lucide.Send, contentDescription = "Send",
-                     tint = if (streaming == null && draft.isNotBlank()) Yozakura.Blossom else Yozakura.Dim)
-            }
+                enabled = streaming == null,
+                placeholder = "Say something…",
+            )
         }
     }
 

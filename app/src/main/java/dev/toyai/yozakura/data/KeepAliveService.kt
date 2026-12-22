@@ -22,6 +22,8 @@ class KeepAliveService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        val settings = AppSettings(this)
+        val relayOn = settings.relayToken != null
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(
@@ -30,7 +32,10 @@ class KeepAliveService : Service() {
         )
         val notification = Notification.Builder(this, CHANNEL)
             .setContentTitle("Yozakura is running")
-            .setContentText("Pattern playback stays alive in the background")
+            .setContentText(
+                if (relayOn) "Friends relay stays connected in the background"
+                else "Pattern playback stays alive in the background",
+            )
             .setSmallIcon(dev.toyai.yozakura.R.drawable.ic_stat_keepalive)
             .setOngoing(true)
             .build()
@@ -44,10 +49,15 @@ class KeepAliveService : Service() {
         wakeLock = (getSystemService(PowerManager::class.java))
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yozakura:keepalive")
             .apply { acquire(6 * 60 * 60 * 1000L) } // six-hour safety cap
+        // Friends can send toy commands while the phone sleeps, so keep the
+        // relay socket reconnecting as long as this service runs.
+        if (relayOn) RelayLocator.get().connect()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int =
-        START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (AppSettings(this).relayToken != null) RelayLocator.get().connect()
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         wakeLock?.let { if (it.isHeld) it.release() }

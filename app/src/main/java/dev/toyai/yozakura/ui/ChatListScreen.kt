@@ -46,6 +46,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
+import dev.toyai.yozakura.R
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -319,8 +321,33 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                 }
                 if (visible.isEmpty()) {
                     item {
-                        Text("No chats found.", color = Yozakura.Dim, fontSize = 13.sp, lineHeight = 18.sp,
-                             modifier = Modifier.padding(vertical = 16.dp))
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                Modifier.size(56.dp).background(Yozakura.Panel2, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                androidx.compose.foundation.Image(
+                                    painter = androidx.compose.ui.res.painterResource(R.drawable.ic_sakura_mark),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                if (query.isBlank()) "No chats yet" else "Nothing found",
+                                color = Yozakura.Paper, fontSize = 17.sp, lineHeight = 23.sp,
+                                fontFamily = FontFamily.Serif,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                if (query.isBlank()) "Tap + to start a conversation." else "No chats match your search.",
+                                color = Yozakura.Dim, fontSize = 12.5.sp, lineHeight = 17.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
                 }
                 item { Spacer(Modifier.height(90.dp)) }

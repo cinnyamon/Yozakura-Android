@@ -32,16 +32,21 @@ import com.composables.icons.lucide.Gauge
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MessagesSquare
 import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.Users
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import dev.toyai.yozakura.ui.CallScreen
 import dev.toyai.yozakura.ui.ChatListScreen
 import dev.toyai.yozakura.ui.ChatScreen
 import dev.toyai.yozakura.ui.ChatViewModel
 import dev.toyai.yozakura.ui.DashboardScreen
+import dev.toyai.yozakura.ui.FriendChatScreen
+import dev.toyai.yozakura.ui.FriendsScreen
+import dev.toyai.yozakura.ui.FriendsViewModel
 import dev.toyai.yozakura.ui.LogScreen
 import dev.toyai.yozakura.ui.OnboardingScreen
 import dev.toyai.yozakura.ui.PatternsScreen
@@ -57,8 +62,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // Resume background playback if the user has it enabled.
-        if (dev.toyai.yozakura.data.AppSettings(this).backgroundKeepAlive) {
+        // Resume background playback if the user has it enabled, and keep the
+        // friends relay socket alive whenever a relay session exists.
+        val settings = dev.toyai.yozakura.data.AppSettings(this)
+        if (settings.backgroundKeepAlive || settings.relayToken != null) {
             startForegroundService(
                 android.content.Intent(this, dev.toyai.yozakura.data.KeepAliveService::class.java),
             )
@@ -94,12 +101,14 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 private val tabs = listOf(
     Tab("chats", "Chats", Lucide.MessagesSquare),
     Tab("dashboard", "Room", Lucide.Gauge),
+    Tab("friends", "Friends", Lucide.Users),
     Tab("settings", "Setup", Lucide.Settings),
 )
 
 @Composable
 fun YozakuraApp(vm: ChatViewModel) {
     val nav = rememberNavController()
+    val fvm: FriendsViewModel = viewModel()
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.init() }
     // First launch shows the walkthrough; everyone else lands on their chats.
     val start = if (vm.settings.onboarded) "chats" else "onboarding"
@@ -169,6 +178,13 @@ fun YozakuraApp(vm: ChatViewModel) {
                 ChatScreen(nav, vm, entry.arguments?.getString("chatId") ?: "")
             }
             composable("dashboard") { DashboardScreen(nav, vm) }
+            composable("friends") { FriendsScreen(nav, fvm) }
+            composable("friend/{friendId}") { entry ->
+                FriendChatScreen(nav, fvm, entry.arguments?.getString("friendId") ?: "")
+            }
+            composable("call/{friendId}") { entry ->
+                CallScreen(nav, fvm, entry.arguments?.getString("friendId") ?: "")
+            }
             composable("log") { LogScreen(nav, vm) }
             composable("patterns") { PatternsScreen(nav, vm) }
             composable("playback/{patternId}") { entry ->
