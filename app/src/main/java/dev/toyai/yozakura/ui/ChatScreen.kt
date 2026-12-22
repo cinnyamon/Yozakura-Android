@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -93,7 +95,8 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Yozakura.Ink)
+                .background(MaterialTheme.colorScheme.surface)
+                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 10.dp),
         ) {
             IconButton(onClick = { nav.popBackStack() }) {
@@ -148,12 +151,14 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
         }
 
         // Composer: the shared pill composer, lifted above the keyboard.
-        // Background before imePadding so the ink also paints the strip the
-        // keyboard reserve leaves behind; the other order exposes the
-        // near-black Scaffold and leaves a seam under the input.
+        // Background before the inset padding so the theme surface also
+        // paints the strips the keyboard and nav reserves leave behind;
+        // the other order exposes the Scaffold background and leaves a
+        // seam of a second colour under the input.
         Box(
             Modifier.fillMaxWidth()
-                .background(Yozakura.Ink)
+                .background(MaterialTheme.colorScheme.surface)
+                .navigationBarsPadding()
                 .imePadding()
                 .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
         ) {
