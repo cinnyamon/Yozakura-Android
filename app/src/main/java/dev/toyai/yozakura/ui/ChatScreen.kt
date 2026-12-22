@@ -4,11 +4,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -41,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 
@@ -90,7 +91,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // header
+        // header: paints behind the status bar
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -101,7 +102,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
         ) {
             IconButton(onClick = { nav.popBackStack() }) {
                 Icon(Lucide.ChevronLeft, contentDescription = "Back",
-                     tint = Yozakura.Soft)
+                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (chat != null) {
                 CharacterAvatar(chat.character.name, characterAccent(chat.character.id), size = 34, ring = true, avatar = chat.character.avatar, avatarRes = vm.avatarResFor(chat.character.id))
@@ -121,14 +122,16 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
             IconButton(onClick = { vm.stopAll() }) {
                 Icon(
                     Lucide.CircleStop, contentDescription = "Stop",
-                    tint = if (active) Yozakura.Blush else Yozakura.Soft.copy(alpha = 0.5f),
+                    tint = if (active) MaterialTheme.colorScheme.error
+                           else MaterialTheme.colorScheme.muted.copy(alpha = 0.5f),
                     modifier = Modifier.size(22.dp),
                 )
             }
         }
 
         if (error != null) {
-            Text(error!!, color = Yozakura.Blush, style = MaterialTheme.typography.bodyMedium,
+            Text(error!!, color = MaterialTheme.colorScheme.error,
+                 style = MaterialTheme.typography.bodyMedium,
                  modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
         }
 
@@ -137,7 +140,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 16.dp),
+            contentPadding = PaddingValues(vertical = 16.dp),
         ) {
             items(messages) { msg ->
                 when (msg.role) {
@@ -178,7 +181,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
     if (pickerOpen) {
         AlertDialog(
             onDismissRequest = { pickerOpen = false },
-            containerColor = Yozakura.Panel,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = { Text("Switch companion", style = MaterialTheme.typography.titleMedium) },
             text = {
                 Column {
@@ -186,7 +189,8 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                         Text(
                             c.name,
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (c.id == chat?.character?.id) Yozakura.Blossom else Yozakura.Paper,
+                            color = if (c.id == chat?.character?.id) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(MaterialTheme.shapes.medium)
@@ -208,20 +212,27 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
 
 @Composable
 private fun UserBubble(text: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+    ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.82f)
+                .widthIn(max = 300.dp)
                 .clip(
                     RoundedCornerShape(
                         topStart = 16.dp, topEnd = 16.dp,
                         bottomStart = 16.dp, bottomEnd = 4.dp,
                     )
                 )
-                .background(Yozakura.Panel2)
+                .background(MaterialTheme.colorScheme.primaryContainer)
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
-            Text(text, color = Yozakura.Paper, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                style = MaterialTheme.typography.bodyLarge,
+            )
         }
     }
 }
@@ -239,18 +250,22 @@ private fun AssistantBubble(text: String, name: String, characterId: String,
                  modifier = Modifier.padding(bottom = 4.dp))
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 300.dp)
                     .clip(
                         RoundedCornerShape(
                             topStart = 4.dp, topEnd = 16.dp,
                             bottomStart = 16.dp, bottomEnd = 16.dp,
                         )
                     )
-                    .background(Yozakura.Grape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
                     .padding(horizontal = 15.dp, vertical = 11.dp),
             ) {
-                Text(richText(text), style = MaterialTheme.typography.bodyLarge,
-                     color = Yozakura.Paper.copy(alpha = 0.94f))
+                val content = MaterialTheme.colorScheme.onSecondaryContainer
+                Text(
+                    richText(text, content),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = content,
+                )
             }
         }
     }
@@ -261,7 +276,7 @@ private fun AssistantBubble(text: String, name: String, characterId: String,
  * built. All the text lives in the long-press details dialog, so the chat
  * stays quiet and visual.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ToolBubble(msg: Message) {
     val args = remember(msg.args) {
@@ -295,28 +310,23 @@ private fun ToolBubble(msg: Message) {
             .fillMaxWidth()
             .padding(horizontal = 40.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(Yozakura.Grape.copy(alpha = 0.55f))
+            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
             .combinedClickable(onClick = {}, onLongClick = { details = true })
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Column {
-            // Top row: what plays, in order, plus how long it runs.
+            // Header: what kind of command this was, plus how long it runs.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Lucide.Zap, contentDescription = null, tint = Yozakura.Lantern,
+                Icon(Lucide.Zap, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary,
                      modifier = Modifier.size(13.dp))
                 Spacer(Modifier.width(6.dp))
-                val chips = if (isPattern) steps else listOfNotNull(
-                    args?.get("action")?.jsonPrimitive?.content
-                        ?: msg.commands.firstOrNull()?.substringAfterLast(' '),
+                Text(
+                    if (isPattern) "Pattern" else "Motor",
+                    fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                ) {
-                    chips.forEach { act -> MiniStepChip(act) }
-                }
                 if (isPattern) {
-                    Spacer(Modifier.width(8.dp))
                     Text(
                         buildString {
                             if (durationMs > 0) append(fmtDur(durationMs / 1000f))
@@ -324,16 +334,29 @@ private fun ToolBubble(msg: Message) {
                             append("every ").append(fmtDur(intervalMs / 1000f))
                             if (randomOrder) append(" · shuffle")
                         },
-                        fontSize = 10.sp, lineHeight = 14.sp, color = Yozakura.Dim, maxLines = 1,
+                        fontSize = 10.sp, lineHeight = 14.sp,
+                        color = MaterialTheme.colorScheme.muted, maxLines = 1,
                     )
                 }
+            }
+            Spacer(Modifier.height(7.dp))
+            val chips = if (isPattern) steps else listOfNotNull(
+                args?.get("action")?.jsonPrimitive?.content
+                    ?: msg.commands.firstOrNull()?.substringAfterLast(' '),
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                chips.forEach { act -> MiniStepChip(act) }
             }
             Spacer(Modifier.height(8.dp))
             WaveformView(
                 segs = segs,
                 progress = null,
                 modifier = Modifier.fillMaxWidth().height(44.dp),
-                tint = if (isPattern) Yozakura.Blossom else Yozakura.Jade,
+                tint = if (isPattern) MaterialTheme.colorScheme.primary else Yozakura.Jade,
             )
         }
     }
@@ -341,6 +364,7 @@ private fun ToolBubble(msg: Message) {
     if (details) {
         AlertDialog(
             onDismissRequest = { details = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = { Text(if (isPattern) "Pattern" else "Motor") },
             text = {
                 Column {
@@ -351,7 +375,7 @@ private fun ToolBubble(msg: Message) {
                                 (if (durationMs > 0) " · ${fmtDur(durationMs / 1000f)}" else "") +
                                 (if (randomOrder) " · random order" else ""),
                             style = MaterialTheme.typography.bodySmall,
-                            color = Yozakura.Dim,
+                            color = MaterialTheme.colorScheme.muted,
                         )
                     } else {
                         val action = args?.get("action")?.jsonPrimitive?.content
@@ -360,7 +384,8 @@ private fun ToolBubble(msg: Message) {
                     }
                     msg.result?.let {
                         Spacer(Modifier.height(8.dp))
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = Yozakura.Dim)
+                        Text(it, style = MaterialTheme.typography.bodySmall,
+                             color = MaterialTheme.colorScheme.muted)
                     }
                 }
             },
@@ -378,7 +403,7 @@ private fun MiniStepChip(action: String) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(Yozakura.Panel)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(horizontal = 7.dp, vertical = 4.dp),
     ) {
         val label = when {
@@ -386,11 +411,11 @@ private fun MiniStepChip(action: String) {
             action.startsWith("pattern") -> "P" + action.removePrefix("pattern")
             else -> action
         }
-        Text(label, color = Yozakura.Paper.copy(alpha = 0.85f),
+        Text(label, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
              fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(5.dp))
         WaveIcon(action, modifier = Modifier.width(24.dp).height(10.dp),
-                 tint = Yozakura.Moon)
+                 tint = MaterialTheme.colorScheme.secondary)
     }
 }
 

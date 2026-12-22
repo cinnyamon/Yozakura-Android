@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -110,25 +112,26 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp),
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
         ) {
-            Text(
-                "Friends",
-                fontSize = 26.sp, lineHeight = 35.sp, fontFamily = FontFamily.Serif,
-                color = Yozakura.Paper, modifier = Modifier.weight(1f),
-            )
+            ScreenTitle("Friends", modifier = Modifier.weight(1f))
             if (me != null) {
                 // socket state dot + logout
                 Box(
                     Modifier.size(9.dp)
-                        .background(if (socketOnline) Yozakura.Jade else Yozakura.Dim, CircleShape),
+                        .background(if (socketOnline) Yozakura.Jade else MaterialTheme.colorScheme.muted, CircleShape),
                 )
                 Spacer(Modifier.width(8.dp))
                 IconButton(onClick = { vm.logout() }) {
-                    Icon(Lucide.LogOut, "Log out", tint = Yozakura.Dim)
+                    Icon(Lucide.LogOut, "Log out", tint = MaterialTheme.colorScheme.muted)
                 }
             }
         }
@@ -136,7 +139,7 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
         if (error != null) {
             Text(
                 error!!,
-                color = Yozakura.EmberHi, fontSize = 12.5.sp, lineHeight = 17.sp,
+                color = MaterialTheme.colorScheme.error, fontSize = 12.5.sp, lineHeight = 17.sp,
                 modifier = Modifier.fillMaxWidth().clickable { vm.dismissError() }
                     .padding(bottom = 8.dp),
             )
@@ -145,7 +148,7 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
         if (callNotice != null) {
             Text(
                 callNotice!!,
-                color = Yozakura.Soft, fontSize = 12.5.sp, lineHeight = 17.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp, lineHeight = 17.sp,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
@@ -177,7 +180,7 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { vm.endCall() }) {
-                    Text("End", color = Yozakura.EmberHi)
+                    Text("End", color = MaterialTheme.colorScheme.error)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -202,21 +205,19 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
                 // the icons carry the accent instead of a default outline.
                 Button(
                     onClick = { vm.createInvite() }, enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Yozakura.Panel2, contentColor = Yozakura.Paper,
-                    ),
+                    colors = secondaryButtonColors(),
                 ) {
-                    Icon(Lucide.KeyRound, null, Modifier.size(16.dp), tint = Yozakura.Blossom)
+                    Icon(Lucide.KeyRound, null, Modifier.size(16.dp),
+                         tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
                     Text("My code")
                 }
                 Button(
                     onClick = { showEnterCode = true }, enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Yozakura.Panel2, contentColor = Yozakura.Paper,
-                    ),
+                    colors = secondaryButtonColors(),
                 ) {
-                    Icon(Lucide.UserPlus, null, Modifier.size(16.dp), tint = Yozakura.Blossom)
+                    Icon(Lucide.UserPlus, null, Modifier.size(16.dp),
+                         tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(6.dp))
                     Text("Enter code")
                 }
@@ -230,7 +231,8 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
-                        Modifier.size(56.dp).background(Yozakura.Panel2, CircleShape),
+                        Modifier.size(56.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Image(
@@ -242,13 +244,13 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
                     Spacer(Modifier.height(12.dp))
                     Text(
                         "No friends yet",
-                        color = Yozakura.Paper, fontSize = 17.sp, lineHeight = 23.sp,
+                        color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, lineHeight = 23.sp,
                         fontFamily = FontFamily.Serif,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Make a code for a friend, or enter theirs.",
-                        color = Yozakura.Dim, fontSize = 12.5.sp, lineHeight = 17.sp,
+                        color = MaterialTheme.colorScheme.muted, fontSize = 12.5.sp, lineHeight = 17.sp,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -256,6 +258,7 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
             LazyColumn(
                 Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
             ) {
                 items(friends, key = { it.id }) { friend ->
                     FriendRow(
@@ -277,25 +280,24 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
         val name = incomingCall!!.second.ifEmpty { "A friend" }
         AlertDialog(
             onDismissRequest = { vm.declineCall() },
-            containerColor = Yozakura.Panel,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = {
                 Text(
-                    "$name is calling", color = Yozakura.Paper,
+                    "$name is calling", color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 17.sp, lineHeight = 23.sp,
                 )
             },
             text = {
                 Text(
                     "Picking up opens your toy to them, and theirs to you.",
-                    color = Yozakura.Soft, fontSize = 12.5.sp, lineHeight = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.5.sp, lineHeight = 17.sp,
                 )
             },
             confirmButton = {
                 Button(
                     onClick = { vm.answerCall() },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Yozakura.Blossom, contentColor = Color(0xFF2A0F1D),
-                    ),
+                    colors = primaryButtonColors(),
                 ) {
                     Icon(Lucide.Phone, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -304,7 +306,7 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = { vm.declineCall() }) {
-                    Text("Decline", color = Yozakura.EmberHi)
+                    Text("Decline", color = MaterialTheme.colorScheme.error)
                 }
             },
         )
@@ -313,10 +315,10 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
     if (showMyCode && myInvite != null) {
         AlertDialog(
             onDismissRequest = { showMyCode = false },
-            containerColor = Yozakura.Panel,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = {
                 Text(
-                    "Your invite code", color = Yozakura.Paper,
+                    "Your invite code", color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 17.sp, lineHeight = 23.sp,
                 )
             },
@@ -329,20 +331,22 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
                     // thing to copy, not as body text.
                     Box(
                         Modifier.clip(RoundedCornerShape(12.dp))
-                            .background(Yozakura.Panel2)
-                            .border(1.dp, Yozakura.Line, RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                     ) {
                         Text(
                             myInvite!!,
-                            color = Yozakura.Blossom, fontSize = 28.sp, lineHeight = 36.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 28.sp, lineHeight = 36.sp,
                             fontFamily = FontFamily.Monospace,
                         )
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "Valid for 15 minutes. Your friend types it into Enter code.",
-                        color = Yozakura.Soft, fontSize = 12.5.sp, lineHeight = 17.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.5.sp, lineHeight = 17.sp,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -351,12 +355,12 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
                 TextButton(onClick = { clipboard.setText(AnnotatedString(myInvite!!)) }) {
                     Icon(Lucide.Copy, null, Modifier.size(15.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("Copy", color = Yozakura.Blossom)
+                    Text("Copy", color = MaterialTheme.colorScheme.primary)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showMyCode = false }) {
-                    Text("Done", color = Yozakura.Soft)
+                    Text("Done", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -365,10 +369,10 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
     if (showEnterCode) {
         AlertDialog(
             onDismissRequest = { showEnterCode = false },
-            containerColor = Yozakura.Panel,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = {
                 Text(
-                    "Enter invite code", color = Yozakura.Paper,
+                    "Enter invite code", color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 17.sp, lineHeight = 23.sp,
                 )
             },
@@ -376,7 +380,7 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
                 OutlinedTextField(
                     value = codeInput,
                     onValueChange = { codeInput = it.uppercase() },
-                    placeholder = { Text("CODE", color = Yozakura.Dim) },
+                    placeholder = { Text("CODE", color = MaterialTheme.colorScheme.muted) },
                     singleLine = true,
                     // Reads like a code, not a form field: monospace,
                     // spread out, centered.
@@ -385,16 +389,16 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
                         fontSize = 20.sp, lineHeight = 26.sp,
                         letterSpacing = 6.sp,
                         textAlign = TextAlign.Center,
-                        color = Yozakura.Paper,
+                        color = MaterialTheme.colorScheme.onSurface,
                     ),
                     colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Yozakura.Panel,
-                        unfocusedContainerColor = Yozakura.Panel,
-                        focusedIndicatorColor = Yozakura.Blossom,
-                        unfocusedIndicatorColor = Yozakura.Line,
-                        cursorColor = Yozakura.Blossom,
-                        focusedTextColor = Yozakura.Paper,
-                        unfocusedTextColor = Yozakura.Paper,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedIndicatorColor = MaterialTheme.colorScheme.primary,
+                        unfocusedIndicatorColor = MaterialTheme.colorScheme.outlineVariant,
+                        cursorColor = MaterialTheme.colorScheme.primary,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -408,12 +412,12 @@ fun FriendsScreen(nav: NavHostController, vm: FriendsViewModel) {
                         showEnterCode = false
                     },
                 ) {
-                    Text("Add friend", color = Yozakura.Blossom)
+                    Text("Add friend", color = MaterialTheme.colorScheme.primary)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showEnterCode = false }) {
-                    Text("Cancel", color = Yozakura.Soft)
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -439,14 +443,14 @@ private fun LoginView(
     var advanced by remember { mutableStateOf(false) }
     val ready = !busy && username.isNotBlank() && password.isNotBlank()
     Box(Modifier.fillMaxWidth()) {
-        // One soft blossom glow, top right. Static, so it costs nothing.
+        // One soft glow, top right. Static, so it costs nothing.
         Box(
             Modifier
                 .align(Alignment.TopEnd)
                 .size(240.dp)
                 .background(
                     Brush.radialGradient(
-                        listOf(Yozakura.Blossom.copy(alpha = 0.09f), Color.Transparent)
+                        listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), Color.Transparent)
                     )
                 ),
         )
@@ -456,7 +460,8 @@ private fun LoginView(
             Text(
                 if (isLogin) "Sign in to add friends and share your toys."
                 else "Pick a name and a password. An invite is still needed to add friends.",
-                color = Yozakura.Soft, fontSize = 13.sp, lineHeight = 18.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp, lineHeight = 18.sp,
                 modifier = Modifier.padding(bottom = 18.dp),
             )
             // Sakura seam: two hairlines with a blossom between them.
@@ -468,7 +473,7 @@ private fun LoginView(
                     Modifier.weight(1f).height(1.dp)
                         .background(
                             Brush.horizontalGradient(
-                                listOf(Color.Transparent, Yozakura.Line)
+                                listOf(Color.Transparent, MaterialTheme.colorScheme.outlineVariant)
                             )
                         ),
                 )
@@ -481,7 +486,7 @@ private fun LoginView(
                     Modifier.weight(1f).height(1.dp)
                         .background(
                             Brush.horizontalGradient(
-                                listOf(Yozakura.Line, Color.Transparent)
+                                listOf(MaterialTheme.colorScheme.outlineVariant, Color.Transparent)
                             )
                         ),
                 )
@@ -502,7 +507,7 @@ private fun LoginView(
                     TextButton(onClick = { showPassword = !showPassword }) {
                         Text(
                             if (showPassword) "Hide" else "Show",
-                            color = Yozakura.Soft, fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.5.sp,
                         )
                     }
                 },
@@ -513,7 +518,7 @@ private fun LoginView(
             ) {
                 Text(
                     if (advanced) "Hide advanced" else "Advanced",
-                    color = Yozakura.Dim, fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.muted, fontSize = 12.5.sp,
                 )
             }
             if (advanced) {
@@ -529,9 +534,7 @@ private fun LoginView(
                 enabled = ready,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Yozakura.Blossom, contentColor = Color(0xFF2A0F1D),
-                ),
+                colors = primaryButtonColors(),
             ) {
                 Text(if (isLogin) "Log in" else "Create account")
             }
@@ -542,12 +545,12 @@ private fun LoginView(
             ) {
                 Text(
                     if (isLogin) "New here?" else "Already have an account?",
-                    color = Yozakura.Soft, fontSize = 13.sp, lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp,
                 )
                 TextButton(onClick = { isLogin = !isLogin }, enabled = !busy) {
                     Text(
                         if (isLogin) "Create an account" else "Log in",
-                        color = Yozakura.Blossom, fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.primary, fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -557,7 +560,7 @@ private fun LoginView(
     }
 }
 
-/** Website-style sign-in input: a bare bottom line, no box, blossom on focus. */
+/** Website-style sign-in input: a bare bottom line, no box, accent on focus. */
 @Composable
 private fun UnderlineField(
     label: String,
@@ -580,13 +583,13 @@ private fun UnderlineField(
             focusedContainerColor = Color.Transparent,
             unfocusedContainerColor = Color.Transparent,
             disabledContainerColor = Color.Transparent,
-            focusedIndicatorColor = Yozakura.Blossom,
-            unfocusedIndicatorColor = Yozakura.Line,
-            cursorColor = Yozakura.Blossom,
-            focusedTextColor = Yozakura.Paper,
-            unfocusedTextColor = Yozakura.Paper,
-            focusedLabelColor = Yozakura.Soft,
-            unfocusedLabelColor = Yozakura.Soft,
+            focusedIndicatorColor = MaterialTheme.colorScheme.primary,
+            unfocusedIndicatorColor = MaterialTheme.colorScheme.outlineVariant,
+            cursorColor = MaterialTheme.colorScheme.primary,
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            focusedLabelColor = MaterialTheme.colorScheme.primary,
+            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
         modifier = Modifier.fillMaxWidth(),
     )
@@ -598,37 +601,41 @@ private fun FriendRow(friend: RelayFriend, unreadCount: Int, onClick: () -> Unit
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Yozakura.Panel.copy(alpha = 0.7f))
-            .border(1.dp, Yozakura.Line, RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Box(
-            Modifier.size(42.dp).background(Yozakura.Panel2, CircleShape),
+            Modifier.size(42.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 friend.username.take(1).uppercase(),
-                color = Yozakura.Blossom, fontSize = 16.sp, lineHeight = 22.sp,
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 16.sp, lineHeight = 22.sp,
                 fontFamily = FontFamily.Serif,
             )
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(friend.username, color = Yozakura.Paper, fontSize = 15.sp, lineHeight = 20.sp)
+            Text(friend.username, color = MaterialTheme.colorScheme.onSurface,
+                 fontSize = 15.sp, lineHeight = 20.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Same status dot language as the header and the room screen.
                 Box(
                     Modifier.size(6.dp)
                         .background(
-                            if (friend.online) Yozakura.Jade else Yozakura.Dim,
+                            if (friend.online) Yozakura.Jade
+                            else MaterialTheme.colorScheme.muted,
                             CircleShape,
                         ),
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
                     if (friend.online) "Online" else "Offline",
-                    color = if (friend.online) Yozakura.Jade else Yozakura.Dim,
+                    color = if (friend.online) Yozakura.Jade
+                            else MaterialTheme.colorScheme.muted,
                     fontSize = 12.sp, lineHeight = 16.sp,
                 )
             }
@@ -640,17 +647,19 @@ private fun FriendRow(friend: RelayFriend, unreadCount: Int, onClick: () -> Unit
                 if (friend.iControlTheirs) append("You use their toy")
             }
             Text(
-                hint, color = Yozakura.Moon, fontSize = 10.5.sp, lineHeight = 14.sp,
+                hint, color = MaterialTheme.colorScheme.secondary,
+                fontSize = 10.5.sp, lineHeight = 14.sp,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
         if (unreadCount > 0) {
             Box(
-                Modifier.size(20.dp).background(Yozakura.Blossom, CircleShape),
+                Modifier.size(20.dp)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    "$unreadCount", color = Yozakura.Void,
+                    "$unreadCount", color = MaterialTheme.colorScheme.onPrimary,
                     fontSize = 11.sp, lineHeight = 14.sp,
                 )
             }

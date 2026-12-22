@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +43,8 @@ fun OnboardingScreen(nav: NavHostController, vm: ChatViewModel) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -52,12 +56,12 @@ fun OnboardingScreen(nav: NavHostController, vm: ChatViewModel) {
             "Yozakura",
             fontFamily = FontFamily.Serif,
             fontSize = 34.sp, fontWeight = FontWeight.SemiBold,
-            color = Yozakura.Paper,
+            color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(6.dp))
         Text(
             "Talk to your personal Waifu in a lewd way.",
-            color = Yozakura.Soft, fontSize = 13.sp, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, textAlign = TextAlign.Center,
             lineHeight = 20.sp,
         )
         Spacer(Modifier.height(30.dp))
@@ -87,9 +91,7 @@ fun OnboardingScreen(nav: NavHostController, vm: ChatViewModel) {
                     popUpTo("onboarding") { inclusive = true }
                 }
             },
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Yozakura.Blossom, contentColor = Color(0xFF2A0F1D),
-            ),
+            colors = primaryButtonColors(),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
@@ -110,15 +112,15 @@ private fun Step(n: Int, title: String, body: String) {
     ) {
         Text(
             "$n",
-            color = Yozakura.Blossom, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.width(34.dp),
             textAlign = TextAlign.Center,
         )
         Column {
-            Text(title, color = Yozakura.Paper, fontSize = 14.sp, lineHeight = 19.sp,
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, lineHeight = 19.sp,
                  fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
-            Text(body, color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 18.sp)
+            Text(body, color = MaterialTheme.colorScheme.muted, fontSize = 12.sp, lineHeight = 18.sp)
         }
     }
 }

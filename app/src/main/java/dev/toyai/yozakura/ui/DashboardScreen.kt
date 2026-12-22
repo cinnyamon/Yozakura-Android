@@ -14,9 +14,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,11 +58,18 @@ private data class TrailPoint(val x: Float, val y: Float, val lane: Int, val tim
 
 internal data class LaneDef(val action: String, val label: String, val num: String, val color: Color)
 
-internal val lanes = listOf(
-    LaneDef("speed3", "SPEED 3", "3", Yozakura.Blossom),
-    LaneDef("speed2", "SPEED 2", "2", Yozakura.Moon),
-    LaneDef("speed1", "SPEED 1", "1", Yozakura.Jade),
-)
+/** The three speed lanes, tinted from the active theme. */
+@Composable
+internal fun yozakuraLanes(): List<LaneDef> {
+    val scheme = MaterialTheme.colorScheme
+    return remember(scheme.primary, scheme.secondary, scheme.tertiary) {
+        listOf(
+            LaneDef("speed3", "SPEED 3", "3", scheme.primary),
+            LaneDef("speed2", "SPEED 2", "2", scheme.secondary),
+            LaneDef("speed1", "SPEED 1", "1", scheme.tertiary),
+        )
+    }
+}
 
 /** P4..P9 - the toy's six built-in programs. */
 internal val extraPatterns = listOf("pattern4", "pattern5", "pattern6", "pattern7", "pattern8", "pattern9")
@@ -79,6 +88,8 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
     val trail = remember { mutableStateListOf<TrailPoint>() }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val deviceId by vm.deviceId.collectAsState()
+    val lanes = yozakuraLanes()
+    val scheme = MaterialTheme.colorScheme
 
     // Bluetooth readiness, re-polled while the screen is open (user may flip BT
     // in system settings and come straight back here).
@@ -129,64 +140,40 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .padding(horizontal = 20.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
         ) {
-            Text("The Room", style = MaterialTheme.typography.titleLarge,
-                 modifier = Modifier.weight(1f))
+            ScreenTitle("The Room", modifier = Modifier.weight(1f))
             IconButton(onClick = { nav.navigate("patterns") }) {
                 Icon(Lucide.ListMusic, contentDescription = "Patterns",
-                     tint = Yozakura.Soft, modifier = Modifier.size(20.dp))
+                     tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
             IconButton(onClick = { nav.navigate("log") }) {
                 Icon(Lucide.History, contentDescription = "Command log",
-                     tint = Yozakura.Soft, modifier = Modifier.size(20.dp))
+                     tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
-            // Bluetooth / server status chip
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(MaterialTheme.shapes.small)
-                    .background(
-                        if (bleReady) Yozakura.Jade.copy(alpha = 0.12f)
-                        else Yozakura.Lantern.copy(alpha = 0.12f)
-                    )
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                Icon(
-                    if (bleReady) Lucide.BluetoothConnected else Lucide.Radio,
-                    contentDescription = null,
-                    tint = if (bleReady) Yozakura.Jade else Yozakura.Lantern,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.size(6.dp))
-                Text(
-                    if (bleReady) "Connected" else "Server",
-                    color = if (bleReady) Yozakura.Jade else Yozakura.Lantern,
-                    fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
-                )
-            }
+            StatusChip(
+                label = if (bleReady) "Connected" else "Server",
+                color = if (bleReady) Yozakura.Jade else Yozakura.Lantern,
+                icon = if (bleReady) Lucide.BluetoothConnected else Lucide.Radio,
+            )
         }
 
         if (deviceId == "lovespouse") {
             // LoveSpouse toys have no lanes: a grid of modes instead.
             LoveSpouseControls(selected = selected, onToggle = ::toggle)
         } else {
-        // ------------------------------------------------------ speed readout
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "SPEED",
-                    color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
-                )
+            // ---------------------------------------------------- speed readout
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SectionLabel("SPEED")
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         shownLane?.let { lanes[it].num } ?: "–",
-                        color = shownColor ?: Yozakura.Dim.copy(alpha = 0.4f),
+                        color = shownColor ?: scheme.muted.copy(alpha = 0.4f),
                         fontSize = 52.sp, fontWeight = FontWeight.Bold,
                         lineHeight = 52.sp,
                     )
@@ -194,176 +181,178 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                         Spacer(Modifier.size(10.dp))
                         Text(
                             if (live) "running" else "last",
-                            color = Yozakura.Soft, fontSize = 12.sp, lineHeight = 16.sp,
+                            color = scheme.onSurfaceVariant,
+                            fontSize = 12.sp, lineHeight = 16.sp,
                             modifier = Modifier.padding(bottom = 10.dp),
                         )
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(8.dp))
 
-        // ------------------------------------------------------------- canvas
-        // Fills whatever vertical space is left, so the page always fits.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(MaterialTheme.shapes.large)
-                .background(Yozakura.Ink)
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            var lane: Int? = null
-                            live = true
-                            val l0 = laneOf(down.position.y, size.height.toFloat())
-                            lane = l0
-                            activeLane = l0
-                            trail.add(TrailPoint(down.position.x, down.position.y, l0, System.currentTimeMillis()))
-                            fire(lanes[l0].action)
+            // --------------------------------------------------------- canvas
+            // Fills whatever vertical space is left, so the page always fits.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(scheme.surfaceContainer)
+                    .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.large)
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
                             while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.first()
-                                if (!change.pressed) break
-                                val l = laneOf(change.position.y, size.height.toFloat())
-                                trail.add(TrailPoint(change.position.x, change.position.y, l, System.currentTimeMillis()))
-                                if (l != lane) {
-                                    lane = l
-                                    activeLane = l
-                                    fire(lanes[l].action)
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var lane: Int? = null
+                                live = true
+                                val l0 = laneOf(down.position.y, size.height.toFloat())
+                                lane = l0
+                                activeLane = l0
+                                trail.add(TrailPoint(down.position.x, down.position.y, l0, System.currentTimeMillis()))
+                                fire(lanes[l0].action)
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.first()
+                                    if (!change.pressed) break
+                                    val l = laneOf(change.position.y, size.height.toFloat())
+                                    trail.add(TrailPoint(change.position.x, change.position.y, l, System.currentTimeMillis()))
+                                    if (l != lane) {
+                                        lane = l
+                                        activeLane = l
+                                        fire(lanes[l].action)
+                                    }
                                 }
+                                live = false
+                                activeLane = null
+                                lane = null
+                                fire("off", force = true)
                             }
-                            live = false
-                            activeLane = null
-                            lane = null
-                            fire("off", force = true)
+                        }
+                    },
+            ) {
+                val gridColor = scheme.outlineVariant.copy(alpha = 0.6f)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val laneH = size.height / 3f
+                    // lanes: subtle alternation, highlight the active one
+                    for (i in 0..2) {
+                        val top = i * laneH
+                        when {
+                            activeLane == i -> drawRect(
+                                lanes[i].color.copy(alpha = 0.10f),
+                                Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, laneH)
+                            )
+                            i % 2 == 1 -> drawRect(
+                                Color.White.copy(alpha = 0.025f),
+                                Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, laneH)
+                            )
+                        }
+                        if (i in 1..2) {
+                            drawLine(
+                                gridColor,
+                                Offset(0f, top), Offset(size.width, top),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(
+                                    floatArrayOf(8.dp.toPx(), 8.dp.toPx())
+                                ),
+                            )
                         }
                     }
-                },
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val laneH = size.height / 3f
-                // lanes: subtle alternation, highlight the active one
-                for (i in 0..2) {
-                    val top = i * laneH
-                    when {
-                        activeLane == i -> drawRect(
-                            lanes[i].color.copy(alpha = 0.10f),
-                            Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, laneH)
-                        )
-                        i % 2 == 1 -> drawRect(
-                            Color.White.copy(alpha = 0.025f),
-                            Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, laneH)
-                        )
-                    }
-                    if (i in 1..2) {
+
+                    // trail: one connected, fading stroke through recent points
+                    for (i in 1 until trail.size) {
+                        val a = trail[i - 1]
+                        val b = trail[i]
+                        val age = now - b.time
+                        if (age > TRAIL_MS) continue
+                        val fade = (1f - age / TRAIL_MS).toFloat().coerceIn(0f, 1f)
                         drawLine(
-                            Yozakura.Line.copy(alpha = 0.6f),
-                            Offset(0f, top), Offset(size.width, top),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
-                                floatArrayOf(8.dp.toPx(), 8.dp.toPx())
-                            ),
+                            lanes[b.lane].color.copy(alpha = fade * 0.85f),
+                            Offset(a.x, a.y), Offset(b.x, b.y),
+                            strokeWidth = (3.dp + 6.dp * fade).toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+
+                    // glowing head at the finger
+                    if (live && trail.isNotEmpty()) {
+                        val last = trail.last()
+                        val headColor = lanes[last.lane].color
+                        drawCircle(headColor.copy(alpha = 0.25f), radius = 16.dp.toPx(),
+                                   center = Offset(last.x, last.y))
+                        drawCircle(headColor.copy(alpha = 0.6f), radius = 9.dp.toPx(),
+                                   center = Offset(last.x, last.y))
+                        drawCircle(Color.White, radius = 4.dp.toPx(),
+                                   center = Offset(last.x, last.y))
+                    }
+                }
+                // lane labels
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                    lanes.forEach { lane ->
+                        Text(
+                            lane.label, color = lane.color.copy(alpha = 0.8f),
+                            fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 2.sp,
+                            modifier = Modifier.padding(start = 12.dp, top = 8.dp),
                         )
                     }
                 }
-
-                // trail: one connected, fading stroke through recent points
-                for (i in 1 until trail.size) {
-                    val a = trail[i - 1]
-                    val b = trail[i]
-                    val age = now - b.time
-                    if (age > TRAIL_MS) continue
-                    val fade = (1f - age / TRAIL_MS).toFloat().coerceIn(0f, 1f)
-                    drawLine(
-                        lanes[b.lane].color.copy(alpha = fade * 0.85f),
-                        Offset(a.x, a.y), Offset(b.x, b.y),
-                        strokeWidth = (3.dp + 6.dp * fade).toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
-
-                // glowing head at the finger
-                if (live && trail.isNotEmpty()) {
-                    val last = trail.last()
-                    val headColor = lanes[last.lane].color
-                    drawCircle(headColor.copy(alpha = 0.25f), radius = 16.dp.toPx(),
-                               center = Offset(last.x, last.y))
-                    drawCircle(headColor.copy(alpha = 0.6f), radius = 9.dp.toPx(),
-                               center = Offset(last.x, last.y))
-                    drawCircle(Color.White, radius = 4.dp.toPx(),
-                               center = Offset(last.x, last.y))
-                }
             }
-            // lane labels
-            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                lanes.forEach { lane ->
-                    Text(
-                        lane.label, color = lane.color.copy(alpha = 0.8f),
-                        fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 2.sp,
-                        modifier = Modifier.padding(start = 12.dp, top = 8.dp),
-                    )
-                }
-            }
-        }
 
-        Text(
-            "Drag across lanes. Release to stop.",
-            color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp,
-            modifier = Modifier.padding(top = 8.dp),
-        )
+            Text(
+                "Drag across lanes. Release to stop.",
+                color = scheme.muted, fontSize = 12.sp, lineHeight = 16.sp,
+                modifier = Modifier.padding(top = 8.dp),
+            )
 
-        Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(14.dp))
 
-        // ------------------------------------------------- 3×3 command grid
-        // Row 1: the three speeds (P1–P3). Rows 2–3: built-in programs P4–P9.
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // speeds row
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                lanes.forEach { lane ->
-                    GridButton(
-                        modifier = Modifier.weight(1f),
-                        big = lane.num,
-                        color = lane.color,
-                        selected = selected == lane.action,
-                        onClick = { toggle(lane.action) },
-                        viz = { m ->
-                            WaveformView(
-                                segs = remember(lane.action) { speedWave(lane.action) },
-                                progress = null,
-                                tint = if (selected == lane.action) lane.color else Yozakura.Soft,
-                                modifier = m.height(36.dp),
-                                strokeWidth = 1.6.dp,
-                            )
-                        },
-                    )
-                }
-            }
-            // patterns 3x2
-            extraPatterns.chunked(3).forEachIndexed { rowIndex, row ->
+            // --------------------------------------------- 3x3 command grid
+            // Row 1: the three speeds (P1–P3). Rows 2–3: built-in programs P4–P9.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // speeds row
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEachIndexed { i, p ->
+                    lanes.forEach { lane ->
                         GridButton(
                             modifier = Modifier.weight(1f),
-                            big = "P${rowIndex * 3 + i + 4}",
-                            color = Yozakura.Moon,
-                            selected = selected == p,
-                            onClick = { toggle(p) },
+                            big = lane.num,
+                            color = lane.color,
+                            selected = selected == lane.action,
+                            onClick = { toggle(lane.action) },
                             viz = { m ->
-                                WaveIcon(
-                                    action = p,
+                                WaveformView(
+                                    segs = remember(lane.action) { speedWave(lane.action) },
+                                    progress = null,
+                                    tint = if (selected == lane.action) lane.color else scheme.onSurfaceVariant,
                                     modifier = m.height(36.dp),
-                                    tint = if (selected == p) Yozakura.Moon else Yozakura.Soft,
+                                    strokeWidth = 1.6.dp,
                                 )
                             },
                         )
                     }
                 }
+                // patterns 3x2
+                extraPatterns.chunked(3).forEachIndexed { rowIndex, row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEachIndexed { i, p ->
+                            GridButton(
+                                modifier = Modifier.weight(1f),
+                                big = "P${rowIndex * 3 + i + 4}",
+                                color = scheme.secondary,
+                                selected = selected == p,
+                                onClick = { toggle(p) },
+                                viz = { m ->
+                                    WaveIcon(
+                                        action = p,
+                                        modifier = m.height(36.dp),
+                                        tint = if (selected == p) scheme.secondary else scheme.onSurfaceVariant,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
             }
-        }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -376,7 +365,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                 .fillMaxWidth()
                 .height(56.dp)
                 .clip(MaterialTheme.shapes.medium)
-                .background(Yozakura.Ember)
+                .background(scheme.error)
                 .clickable {
                     trail.clear()
                     live = false
@@ -387,11 +376,11 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
         ) {
             Icon(
                 Lucide.CircleStop,
-                contentDescription = null, tint = Color.White,
+                contentDescription = null, tint = scheme.onError,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.size(8.dp))
-            Text("STOP", color = Color.White,
+            Text("STOP", color = scheme.onError,
                  fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp, letterSpacing = 1.sp)
         }
         Spacer(Modifier.height(8.dp))
@@ -401,11 +390,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
 /** Small spaced-out section label above a control group. */
 @Composable
 internal fun GroupLabel(text: String) {
-    Text(
-        text, color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
-        fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
-        modifier = Modifier.padding(top = 4.dp),
-    )
+    SectionLabel(text, modifier = Modifier.padding(top = 4.dp))
 }
 
 /**
@@ -414,6 +399,7 @@ internal fun GroupLabel(text: String) {
  */
 @Composable
 internal fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     @Composable
     fun tile(modifier: Modifier, action: String, num: String, color: Color) {
         GridButton(
@@ -426,7 +412,7 @@ internal fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
                 WaveIcon(
                     action = action,
                     modifier = m.height(32.dp),
-                    tint = if (selected == action) color else Yozakura.Soft,
+                    tint = if (selected == action) color else scheme.onSurfaceVariant,
                 )
             },
         )
@@ -439,14 +425,14 @@ internal fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
                     GridButton(
                         modifier = Modifier.weight(1f),
                         big = "$n",
-                        color = Yozakura.Blossom,
+                        color = scheme.primary,
                         selected = selected == "v$n",
                         onClick = { onToggle("v$n") },
                         viz = { m ->
                             SpeedViz(
                                 level = n / 9f,
-                                color = if (selected == "v$n") Yozakura.Blossom
-                                      else Yozakura.Soft,
+                                color = if (selected == "v$n") scheme.primary
+                                      else scheme.onSurfaceVariant,
                                 modifier = m.height(32.dp),
                             )
                         },
@@ -457,13 +443,13 @@ internal fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
         Spacer(Modifier.height(4.dp))
         GroupLabel("SUCTION")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            (1..5).forEach { n -> tile(Modifier.weight(1f), "s$n", "$n", Yozakura.Moon) }
+            (1..5).forEach { n -> tile(Modifier.weight(1f), "s$n", "$n", scheme.secondary) }
         }
         Spacer(Modifier.height(4.dp))
         GroupLabel("HEAT")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            tile(Modifier.weight(1f), "heat_on", "ON", Yozakura.Ember)
-            tile(Modifier.weight(1f), "heat_off", "OFF", Yozakura.Soft)
+            tile(Modifier.weight(1f), "heat_on", "ON", scheme.tertiary)
+            tile(Modifier.weight(1f), "heat_off", "OFF", scheme.onSurfaceVariant)
         }
     }
 }
@@ -500,6 +486,7 @@ internal fun speedWave(action: String): List<WaveSeg> {
  */
 @Composable
 internal fun SpeedViz(level: Float, color: Color, modifier: Modifier) {
+    val baseline = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -507,7 +494,7 @@ internal fun SpeedViz(level: Float, color: Color, modifier: Modifier) {
         val base = h - pad
         val y = pad + (base - pad) * (1f - level.coerceIn(0f, 1f))
         drawLine(
-            Yozakura.Soft.copy(alpha = 0.22f),
+            baseline,
             Offset(pad, base), Offset(w - pad, base),
             1.dp.toPx(), cap = StrokeCap.Round,
         )
@@ -533,7 +520,8 @@ internal fun GridButton(
     onClick: () -> Unit,
     viz: @Composable (Modifier) -> Unit = {},
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val scheme = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.medium
     val haptics = LocalHapticFeedback.current
     var pressed by remember { mutableStateOf(false) }
     val scale by androidx.compose.animation.core.animateFloatAsState(
@@ -545,10 +533,12 @@ internal fun GridButton(
         modifier = modifier
             .height(76.dp)
             .clip(shape)
-            .background(if (selected) color.copy(alpha = 0.18f) else Yozakura.Panel)
+            .background(
+                if (selected) color.copy(alpha = 0.16f) else scheme.surfaceContainer
+            )
             .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) color else Yozakura.Line,
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) color else scheme.outlineVariant,
                 shape = shape,
             )
             .graphicsLayer {
@@ -577,11 +567,9 @@ internal fun GridButton(
         )
         Text(
             big,
-            color = if (selected) color else Yozakura.Dim,
+            color = if (selected) color else scheme.muted,
             fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
             modifier = Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 7.dp),
         )
     }
 }
-
-/** graphicsLayer scale, kept as an extension so the call site stays clean. */

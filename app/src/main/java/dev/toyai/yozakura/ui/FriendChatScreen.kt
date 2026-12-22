@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,10 +27,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -51,7 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
-import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Phone
 import com.composables.icons.lucide.Send
@@ -73,6 +74,7 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
     val incomingCall by vm.incomingCall.collectAsState()
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val scheme = MaterialTheme.colorScheme
 
     // Resolve the thread from the route, so the screen also works after a
     // process restart or a deep link.
@@ -100,46 +102,51 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
 
-    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp)) {
+    Column(Modifier.fillMaxSize()) {
+        // Header: paints behind the status bar, same band as the AI chat.
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(scheme.surface)
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
         ) {
             IconButton(onClick = { vm.openThread(null); nav.popBackStack() }) {
-                Icon(Lucide.ArrowLeft, "Back", tint = Yozakura.Soft)
+                Icon(Lucide.ChevronLeft, "Back", tint = scheme.onSurfaceVariant)
             }
-            Spacer(Modifier.width(6.dp))
-            // The friend's mark: our blossom on a panel disc, like the
-            // friend row it came from.
+            // The friend's initial on a disc, matching the friend row, the
+            // call screen and the chat header.
             Box(
-                Modifier.size(38.dp).background(Yozakura.Panel2, CircleShape),
+                Modifier.size(34.dp).background(scheme.surfaceContainerHigh, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_sakura_mark),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+                Text(
+                    friend.username.take(1).uppercase(),
+                    color = scheme.primary, fontSize = 15.sp, lineHeight = 20.sp,
+                    fontFamily = FontFamily.Serif,
                 )
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    friend.username, color = Yozakura.Paper,
-                    fontSize = 17.sp, lineHeight = 22.sp,
+                    friend.username,
+                    color = scheme.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(6.dp)
                             .background(
-                                if (friend.online) Yozakura.Jade else Yozakura.Dim,
+                                if (friend.online) Yozakura.Jade else scheme.muted,
                                 CircleShape,
                             ),
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
                         if (friend.online) "Online" else "Offline",
-                        color = if (friend.online) Yozakura.Jade else Yozakura.Dim,
-                        fontSize = 12.sp, lineHeight = 16.sp,
+                        color = if (friend.online) Yozakura.Jade else scheme.muted,
+                        fontSize = 11.sp, lineHeight = 15.sp,
                     )
                 }
             }
@@ -150,7 +157,8 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
             ) {
                 Icon(
                     Lucide.Phone, "Call",
-                    tint = if (activeCall == friend.id) Yozakura.Jade else Yozakura.Soft,
+                    tint = if (activeCall == friend.id) Yozakura.Jade
+                           else scheme.onSurfaceVariant,
                 )
             }
         }
@@ -158,7 +166,7 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
         // Toy buttons appear while we are in a call with this friend.
         if (activeCall == friend.id) {
             val profile = Devices.byId(friend.device)
-            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 profile.groups.forEach { group ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -167,7 +175,7 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
                     ) {
                         Text(
                             group.title,
-                            color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
+                            color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
                             modifier = Modifier.width(58.dp),
                         )
                         group.actions.forEach { action ->
@@ -178,7 +186,7 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
                 if (toyAck != null) {
                     Text(
                         if (toyAck == "ok") "sent" else "failed",
-                        color = if (toyAck == "ok") Yozakura.Jade else Yozakura.EmberHi,
+                        color = if (toyAck == "ok") Yozakura.Jade else scheme.error,
                         fontSize = 12.sp, lineHeight = 16.sp,
                     )
                 }
@@ -187,9 +195,9 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
 
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(vertical = 8.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 12.dp),
         ) {
             if (messages.isEmpty()) {
                 item {
@@ -198,7 +206,8 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
-                            Modifier.size(56.dp).background(Yozakura.Panel2, CircleShape),
+                            Modifier.size(56.dp)
+                                .background(scheme.surfaceContainerHigh, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(
@@ -210,13 +219,13 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
                         Spacer(Modifier.height(12.dp))
                         Text(
                             "No messages yet",
-                            color = Yozakura.Paper, fontSize = 17.sp, lineHeight = 23.sp,
+                            color = scheme.onSurface, fontSize = 17.sp, lineHeight = 23.sp,
                             fontFamily = FontFamily.Serif,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             "Say hello to ${friend.username}.",
-                            color = Yozakura.Dim, fontSize = 12.5.sp, lineHeight = 17.sp,
+                            color = scheme.muted, fontSize = 12.5.sp, lineHeight = 17.sp,
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -227,8 +236,14 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
             }
         }
 
-        // Composer: the shared pill composer, lifted above the keyboard.
-        Box(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        // Composer band: paints behind the keyboard and gesture bar.
+        Box(
+            Modifier.fillMaxWidth()
+                .background(scheme.surface)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
+        ) {
             ChatComposer(draft = draft, onDraftChange = { draft = it }, onSend = {
                 vm.send(draft)
                 draft = ""
@@ -240,25 +255,23 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
         val name = incomingCall!!.second.ifEmpty { "A friend" }
         AlertDialog(
             onDismissRequest = { vm.declineCall() },
-            containerColor = Yozakura.Panel,
+            containerColor = scheme.surfaceContainer,
             title = {
                 Text(
-                    "$name is calling", color = Yozakura.Paper,
+                    "$name is calling", color = scheme.onSurface,
                     fontSize = 17.sp, lineHeight = 23.sp,
                 )
             },
             text = {
                 Text(
                     "Picking up opens your toy to them, and theirs to you.",
-                    color = Yozakura.Soft, fontSize = 12.5.sp, lineHeight = 17.sp,
+                    color = scheme.onSurfaceVariant, fontSize = 12.5.sp, lineHeight = 17.sp,
                 )
             },
             confirmButton = {
                 Button(
                     onClick = { vm.answerCall() },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Yozakura.Blossom, contentColor = Color(0xFF2A0F1D),
-                    ),
+                    colors = primaryButtonColors(),
                 ) {
                     Icon(Lucide.Phone, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -267,31 +280,39 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
             },
             dismissButton = {
                 TextButton(onClick = { vm.declineCall() }) {
-                    Text("Decline", color = Yozakura.EmberHi)
+                    Text("Decline", color = scheme.error)
                 }
             },
         )
     }
 }
 
-/** Sakura field styling for the chat composers, shared with the call screen:
- *  the pill behind the field provides the surface, so the field itself stays
- *  transparent with blossom cursor and paper text. */
+/** Field styling for the shared chat composer: the pill behind the field
+ *  provides the surface, so the field itself stays transparent. */
 @Composable
-internal fun chatFieldColors(): TextFieldColors = TextFieldDefaults.colors(
-    focusedContainerColor = Color.Transparent,
-    unfocusedContainerColor = Color.Transparent,
-    focusedIndicatorColor = Color.Transparent,
-    unfocusedIndicatorColor = Color.Transparent,
-    cursorColor = Yozakura.Blossom,
-    focusedTextColor = Yozakura.Paper,
-    unfocusedTextColor = Yozakura.Paper,
-)
+internal fun chatFieldColors(): TextFieldColors {
+    val scheme = MaterialTheme.colorScheme
+    return TextFieldDefaults.colors(
+        focusedContainerColor = Color.Transparent,
+        unfocusedContainerColor = Color.Transparent,
+        disabledContainerColor = Color.Transparent,
+        focusedIndicatorColor = Color.Transparent,
+        unfocusedIndicatorColor = Color.Transparent,
+        disabledIndicatorColor = Color.Transparent,
+        cursorColor = scheme.primary,
+        focusedTextColor = scheme.onSurface,
+        unfocusedTextColor = scheme.onSurface,
+        disabledTextColor = scheme.onSurfaceVariant,
+        focusedPlaceholderColor = scheme.muted,
+        unfocusedPlaceholderColor = scheme.muted,
+        disabledPlaceholderColor = scheme.muted,
+    )
+}
 
 /** The shared chat composer used by the AI chat, the friend chat and the
  *  call screen: a rounded pill for the text and a round send button that
- *  fills with blossom once there is something to send. The field and the
- *  button sit inline, centered against each other. */
+ *  fills with the theme accent once there is something to send. The field and
+ *  the button sit inline, centered against each other. */
 @Composable
 internal fun ChatComposer(
     draft: String,
@@ -300,6 +321,7 @@ internal fun ChatComposer(
     enabled: Boolean = true,
     placeholder: String = "Message",
 ) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),
@@ -307,14 +329,14 @@ internal fun ChatComposer(
         Box(
             Modifier.weight(1f)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Yozakura.Panel2)
-                .border(1.dp, Yozakura.Line, RoundedCornerShape(24.dp)),
+                .background(scheme.surfaceContainerHigh)
+                .border(1.dp, scheme.outlineVariant, RoundedCornerShape(24.dp)),
         ) {
             TextField(
                 value = draft,
                 onValueChange = onDraftChange,
                 enabled = enabled,
-                placeholder = { Text(placeholder, color = Yozakura.Dim, fontSize = 14.sp) },
+                placeholder = { Text(placeholder, color = scheme.muted, fontSize = 14.sp) },
                 maxLines = 4,
                 colors = chatFieldColors(),
                 shape = RoundedCornerShape(24.dp),
@@ -325,10 +347,13 @@ internal fun ChatComposer(
         val canSend = enabled && draft.isNotBlank()
         Box(
             Modifier.size(46.dp)
-                .background(if (canSend) Yozakura.Blossom else Yozakura.Panel2, CircleShape)
+                .background(
+                    if (canSend) scheme.primary else scheme.surfaceContainerHigh,
+                    CircleShape,
+                )
                 .border(
                     1.dp,
-                    if (canSend) Yozakura.Blossom else Yozakura.Line,
+                    if (canSend) scheme.primary else scheme.outlineVariant,
                     CircleShape,
                 )
                 .clip(CircleShape)
@@ -337,7 +362,7 @@ internal fun ChatComposer(
         ) {
             Icon(
                 Lucide.Send, "Send", Modifier.size(20.dp),
-                tint = if (canSend) Color(0xFF2A0F1D) else Yozakura.Dim,
+                tint = if (canSend) scheme.onPrimary else scheme.muted,
             )
         }
     }
@@ -345,23 +370,26 @@ internal fun ChatComposer(
 
 @Composable
 private fun ToyButton(label: String, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Box(
         Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Yozakura.Panel2)
-            .border(1.dp, Yozakura.Line, RoundedCornerShape(12.dp))
+            .background(scheme.surfaceContainerHigh)
+            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
     ) {
-        Text(label, color = Yozakura.Moon, fontSize = 13.sp, lineHeight = 18.sp)
+        Text(label, color = scheme.onSurface, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
 
 @Composable
 internal fun MessageBubble(msg: RelayMessage, mine: Boolean) {
-    // Same bubble language as the AI chat: panel for what I sent, grape
-    // for what arrived from the other side.
-    val bg = if (mine) Yozakura.Panel2 else Yozakura.Grape
+    // Same bubble language as the AI chat: primary container for what I sent,
+    // secondary container for what arrived from the other side.
+    val scheme = MaterialTheme.colorScheme
+    val bg = if (mine) scheme.primaryContainer else scheme.secondaryContainer
+    val fg = if (mine) scheme.onPrimaryContainer else scheme.onSecondaryContainer
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -371,15 +399,19 @@ internal fun MessageBubble(msg: RelayMessage, mine: Boolean) {
                 .widthIn(max = 300.dp)
                 .clip(
                     RoundedCornerShape(
-                        topStart = 14.dp, topEnd = 14.dp,
-                        bottomStart = if (mine) 14.dp else 4.dp,
-                        bottomEnd = if (mine) 4.dp else 14.dp,
+                        topStart = 16.dp, topEnd = 16.dp,
+                        bottomStart = if (mine) 16.dp else 4.dp,
+                        bottomEnd = if (mine) 4.dp else 16.dp,
                     )
                 )
                 .background(bg)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            Text(msg.text, color = Yozakura.Paper, fontSize = 14.sp, lineHeight = 19.sp)
+            Text(
+                msg.text,
+                color = fg,
+                style = MaterialTheme.typography.bodyLarge,
+            )
         }
     }
 }

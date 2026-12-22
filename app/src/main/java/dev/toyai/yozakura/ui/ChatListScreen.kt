@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -74,11 +75,12 @@ import java.util.Date
 import java.util.Locale
 
 /** Character accent colors for avatar rings, keyed by character id. */
+@Composable
 fun characterAccent(id: String): Color = when (id) {
-    "miko" -> Yozakura.Blossom
-    "sparkle" -> Yozakura.Moon
-    "chocola" -> Yozakura.Lantern
-    else -> Yozakura.Soft
+    "miko" -> MaterialTheme.colorScheme.primary
+    "sparkle" -> MaterialTheme.colorScheme.secondary
+    "chocola" -> MaterialTheme.colorScheme.tertiary
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 /**
@@ -168,28 +170,6 @@ fun CharacterAvatar(
     }
 }
 
-/** Small dot + word status chip used in headers. */
-@Composable
-private fun StatusChip(connected: Boolean, label: String) {
-    val color = if (connected) Yozakura.Jade else Yozakura.Blush
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(color.copy(alpha = 0.10f))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    ) {
-        Box(
-            Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(color),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(label, color = color, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
 @Composable
 fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
     val chats by vm.chats.collectAsState()
@@ -235,30 +215,45 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
         )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp),
+        ) {
             // Wordmark + connection chip
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             ) {
                 Text(
                     AnnotatedString.Builder().apply {
-                        pushStyle(SpanStyle(fontFamily = FontFamily.Serif, color = Yozakura.Paper))
+                        pushStyle(
+                            SpanStyle(
+                                fontFamily = FontFamily.Serif,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        )
                         append("Yoz")
                         pop()
                         pushStyle(
                             SpanStyle(
                                 fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic,
-                                color = Yozakura.Blossom,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         )
                         append("akura")
                         pop()
                     }.toAnnotatedString(),
                     fontSize = 26.sp,
+                    lineHeight = 34.sp,
                     modifier = Modifier.weight(1f),
                 )
-                StatusChip(connected = health != null, if (health != null) "Connected" else "Offline")
+                StatusChip(
+                    label = if (health != null) "Connected" else "Offline",
+                    color = if (health != null) Yozakura.Jade
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
             }
 
             // Search pill
@@ -267,37 +262,42 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(CircleShape)
-                    .background(Yozakura.Panel.copy(alpha = 0.7f))
-                    .border(1.dp, Yozakura.Line, CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                     .padding(start = 14.dp, end = 6.dp),
             ) {
                 Icon(Lucide.Search, contentDescription = null,
-                     tint = Yozakura.Dim, modifier = Modifier.size(15.dp))
+                     tint = MaterialTheme.colorScheme.muted, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(8.dp))
                 TextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Search chats", color = Yozakura.Dim, fontSize = 13.sp, lineHeight = 18.sp) },
+                    placeholder = {
+                        Text("Search chats", color = MaterialTheme.colorScheme.muted,
+                             fontSize = 13.sp, lineHeight = 18.sp)
+                    },
                     singleLine = true,
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
+                        cursorColor = MaterialTheme.colorScheme.primary,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            Text(
+            SectionLabel(
                 if (query.isBlank()) "CHATS" else "RESULTS",
-                color = Yozakura.Dim, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold,
-                letterSpacing = 2.5.sp,
                 modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 6.dp),
             )
 
             if (error != null) {
-                Text(error!!, color = Yozakura.Blush, fontSize = 12.sp, lineHeight = 16.sp,
+                Text(error!!, color = MaterialTheme.colorScheme.error,
+                     fontSize = 12.sp, lineHeight = 16.sp,
                      modifier = Modifier.padding(bottom = 6.dp))
             }
 
@@ -326,7 +326,8 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Box(
-                                Modifier.size(56.dp).background(Yozakura.Panel2, CircleShape),
+                                Modifier.size(56.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 androidx.compose.foundation.Image(
@@ -338,13 +339,15 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                             Spacer(Modifier.height(12.dp))
                             Text(
                                 if (query.isBlank()) "No chats yet" else "Nothing found",
-                                color = Yozakura.Paper, fontSize = 17.sp, lineHeight = 23.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 17.sp, lineHeight = 23.sp,
                                 fontFamily = FontFamily.Serif,
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 if (query.isBlank()) "Tap + to start a conversation." else "No chats match your search.",
-                                color = Yozakura.Dim, fontSize = 12.5.sp, lineHeight = 17.sp,
+                                color = MaterialTheme.colorScheme.muted,
+                                fontSize = 12.5.sp, lineHeight = 17.sp,
                                 textAlign = TextAlign.Center,
                             )
                         }
@@ -367,8 +370,8 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
         ) {
             FloatingActionButton(
                 onClick = { newChatOpen = true },
-                containerColor = Yozakura.Blossom,
-                contentColor = Yozakura.Ink,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 shape = CircleShape,
             ) {
                 Icon(Lucide.Plus, contentDescription = "New chat",
@@ -381,7 +384,7 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
     if (newChatOpen) {
         AlertDialog(
             onDismissRequest = { newChatOpen = false },
-            containerColor = Yozakura.Panel,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = { Text("Who are you seeing?", style = MaterialTheme.typography.titleMedium) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -417,13 +420,13 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
     confirmDelete?.let { chat ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            containerColor = Yozakura.Panel,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = { Text("Delete chat?", style = MaterialTheme.typography.titleMedium) },
             text = {
                 Text(
                     chat.character.name,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Yozakura.Soft,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
             confirmButton = {
@@ -431,7 +434,7 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                     vm.deleteChat(chat.id)
                     confirmDelete = null
                 }) {
-                    Text("Delete", color = Yozakura.EmberHi)
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -486,20 +489,22 @@ private fun ChatRow(
                 }
                 Text(
                     preview ?: chat.character.description,
-                    style = MaterialTheme.typography.bodyMedium, color = Yozakura.Dim,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text(chatTime(chat.updatedAt), color = Yozakura.Dim, fontSize = 10.sp, lineHeight = 14.sp)
+                Text(chatTime(chat.updatedAt), color = MaterialTheme.colorScheme.muted,
+                     fontSize = 10.sp, lineHeight = 14.sp)
                 Spacer(Modifier.height(5.dp))
                 if (unread) {
                     Box(
                         Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(Yozakura.Blossom),
+                            .background(MaterialTheme.colorScheme.primary),
                     )
                 }
             }
@@ -509,7 +514,7 @@ private fun ChatRow(
         DropdownMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
-            containerColor = Yozakura.Panel2,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             DropdownMenuItem(
                 text = { Text(if (pinned) "Unpin" else "Pin to top") },
@@ -517,7 +522,7 @@ private fun ChatRow(
                     Icon(
                         if (pinned) Lucide.PinOff else Lucide.Pin,
                         contentDescription = null,
-                        tint = Yozakura.Soft,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
                     )
                 },
@@ -527,10 +532,10 @@ private fun ChatRow(
                 },
             )
             DropdownMenuItem(
-                text = { Text("Delete", color = Yozakura.EmberHi) },
+                text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                 leadingIcon = {
                     Icon(Lucide.Trash2, contentDescription = null,
-                         tint = Yozakura.EmberHi, modifier = Modifier.size(16.dp))
+                         tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                 },
                 onClick = {
                     menuOpen = false

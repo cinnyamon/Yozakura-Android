@@ -5,19 +5,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,7 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,15 +46,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
-import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.ChevronLeft
+import com.composables.icons.lucide.CircleStop
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.PhoneOff
-import com.composables.icons.lucide.Send
 import kotlinx.coroutines.delay
 
 private data class CallTrailPoint(val x: Float, val y: Float, val lane: Int, val time: Long)
@@ -71,6 +73,7 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
     val toyAck by vm.toyAck.collectAsState()
     val activeCall by vm.activeCall.collectAsState()
     val callStartedAt by vm.callStartedAt.collectAsState()
+    val scheme = MaterialTheme.colorScheme
 
     var tab by remember { mutableStateOf(0) } // 0 = chat, 1 = toys
     var draft by remember { mutableStateOf("") }
@@ -112,90 +115,118 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
     val seconds = ((callStartedAt?.let { nowTick - it } ?: 0L) / 1000).toInt()
     val timerText = "%02d:%02d".format(seconds / 60, seconds % 60)
 
-    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp)) {
+    Column(Modifier.fillMaxSize().background(scheme.background)) {
         // ---------------------------------------------------------------- header
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(scheme.surface)
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
         ) {
             IconButton(onClick = { nav.popBackStack() }) {
-                Icon(Lucide.ArrowLeft, "Minimize (call stays up)", tint = Yozakura.Soft)
+                Icon(Lucide.ChevronLeft, "Minimize (call stays up)",
+                     tint = scheme.onSurfaceVariant)
             }
-            Spacer(Modifier.width(4.dp))
             Box(
-                Modifier.size(38.dp).background(Yozakura.Panel2, CircleShape),
+                Modifier.size(34.dp).background(scheme.surfaceContainerHigh, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     (friend?.username ?: "?").take(1).uppercase(),
-                    color = Yozakura.Blossom, fontSize = 15.sp, lineHeight = 20.sp,
+                    color = scheme.primary, fontSize = 15.sp, lineHeight = 20.sp,
                     fontFamily = FontFamily.Serif,
                 )
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    friend?.username ?: "friend", color = Yozakura.Paper,
-                    fontSize = 16.sp, lineHeight = 21.sp,
+                    friend?.username ?: "friend",
+                    color = scheme.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        Modifier.size(7.dp).background(Yozakura.Jade, CircleShape),
+                        Modifier.size(6.dp).background(Yozakura.Jade, CircleShape),
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         timerText, color = Yozakura.Jade,
-                        fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
             IconButton(onClick = { vm.endCall() }) {
-                Icon(Lucide.PhoneOff, "End call", tint = Yozakura.EmberHi)
+                Icon(Lucide.PhoneOff, "End call", tint = scheme.error)
             }
         }
 
-        // ----------------------------------------------------------------- tabs
-        Row(
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Yozakura.Panel2)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
         ) {
-            CallTab("Chat", selected = tab == 0, modifier = Modifier.weight(1f)) { tab = 0 }
-            CallTab("Toys", selected = tab == 1, modifier = Modifier.weight(1f)) { tab = 1 }
-        }
-        Spacer(Modifier.height(10.dp))
-
-        if (tab == 0) {
-            // ------------------------------------------------------------- chat
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(vertical = 8.dp),
+            Spacer(Modifier.height(10.dp))
+            // ------------------------------------------------------------- tabs
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(scheme.surfaceContainerHigh)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                items(messages, key = { it.id }) { msg ->
-                    MessageBubble(msg = msg, mine = msg.from == vm.me.value?.id)
+                CallTab("Chat", selected = tab == 0, modifier = Modifier.weight(1f)) { tab = 0 }
+                CallTab("Toys", selected = tab == 1, modifier = Modifier.weight(1f)) { tab = 1 }
+            }
+            Spacer(Modifier.height(10.dp))
+
+            if (tab == 0) {
+                // --------------------------------------------------------- chat
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                ) {
+                    items(messages, key = { it.id }) { msg ->
+                        MessageBubble(msg = msg, mine = msg.from == vm.me.value?.id)
+                    }
+                }
+            } else {
+                // --------------------------------------------------------- toys
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    FriendToyBoards(
+                        vm = vm,
+                        kind = if (friend?.device == "lovespouse") "lovespouse" else "classic",
+                        toyAck = toyAck,
+                    )
+                    Spacer(Modifier.height(12.dp))
                 }
             }
-            Box(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        }
+
+        if (tab == 0) {
+            // Composer band: matches the AI and friend chats and paints behind
+            // the keyboard and gesture bar.
+            Box(
+                Modifier.fillMaxWidth()
+                    .background(scheme.surface)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
+            ) {
                 ChatComposer(draft = draft, onDraftChange = { draft = it }, onSend = {
                     vm.send(draft)
                     draft = ""
                 })
-            }
-        } else {
-            // ------------------------------------------------------------- toys
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            ) {
-                FriendToyBoards(
-                    vm = vm,
-                    kind = if (friend?.device == "lovespouse") "lovespouse" else "classic",
-                    toyAck = toyAck,
-                )
-                Spacer(Modifier.height(12.dp))
             }
         }
     }
@@ -203,17 +234,18 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
 
 @Composable
 private fun CallTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Box(
         modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Yozakura.Panel else Color.Transparent)
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (selected) scheme.primary.copy(alpha = 0.18f) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            color = if (selected) Yozakura.Blossom else Yozakura.Dim,
+            color = if (selected) scheme.primary else scheme.onSurfaceVariant,
             fontSize = 13.sp, lineHeight = 18.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
@@ -233,6 +265,8 @@ private fun FriendToyBoards(vm: FriendsViewModel, kind: String, toyAck: String?)
     var lastFire by remember { mutableStateOf(0L) }
     val trail = remember { mutableStateListOf<CallTrailPoint>() }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val lanes = yozakuraLanes()
+    val scheme = MaterialTheme.colorScheme
 
     // Fade ticker: only runs while there is something to fade.
     LaunchedEffect(live, trail.isNotEmpty()) {
@@ -269,8 +303,8 @@ private fun FriendToyBoards(vm: FriendsViewModel, kind: String, toyAck: String?)
 
     val ackColor = when (toyAck) {
         "ok" -> Yozakura.Jade
-        "fail" -> Yozakura.EmberHi
-        else -> Yozakura.Dim
+        "fail" -> scheme.error
+        else -> scheme.muted
     }
 
     if (kind == "classic") {
@@ -279,8 +313,9 @@ private fun FriendToyBoards(vm: FriendsViewModel, kind: String, toyAck: String?)
             modifier = Modifier
                 .fillMaxWidth()
                 .height(180.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(Yozakura.Ink)
+                .clip(MaterialTheme.shapes.large)
+                .background(scheme.surfaceContainer)
+                .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.large)
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
@@ -312,6 +347,7 @@ private fun FriendToyBoards(vm: FriendsViewModel, kind: String, toyAck: String?)
                     }
                 },
         ) {
+            val gridColor = scheme.outlineVariant.copy(alpha = 0.6f)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val laneH = size.height / 3f
                 for (i in 0..2) {
@@ -330,7 +366,7 @@ private fun FriendToyBoards(vm: FriendsViewModel, kind: String, toyAck: String?)
                     }
                     if (i in 1..2) {
                         drawLine(
-                            Yozakura.Line.copy(alpha = 0.6f),
+                            gridColor,
                             Offset(0f, top), Offset(size.width, top),
                             strokeWidth = 1.dp.toPx(),
                             pathEffect = PathEffect.dashPathEffect(
@@ -381,7 +417,7 @@ private fun FriendToyBoards(vm: FriendsViewModel, kind: String, toyAck: String?)
         }
         Text(
             "Drag across lanes. Release to stop.",
-            color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp,
+            color = scheme.muted, fontSize = 12.sp, lineHeight = 16.sp,
             modifier = Modifier.padding(top = 8.dp),
         )
         Spacer(Modifier.height(14.dp))
@@ -400,7 +436,7 @@ private fun FriendToyBoards(vm: FriendsViewModel, kind: String, toyAck: String?)
                             WaveformView(
                                 segs = remember(lane.action) { speedWave(lane.action) },
                                 progress = null,
-                                tint = if (selected == lane.action) lane.color else Yozakura.Soft,
+                                tint = if (selected == lane.action) lane.color else scheme.onSurfaceVariant,
                                 modifier = m.height(36.dp),
                                 strokeWidth = 1.6.dp,
                             )
@@ -414,14 +450,14 @@ private fun FriendToyBoards(vm: FriendsViewModel, kind: String, toyAck: String?)
                         GridButton(
                             modifier = Modifier.weight(1f),
                             big = "P${rowIndex * 3 + i + 4}",
-                            color = Yozakura.Moon,
+                            color = scheme.secondary,
                             selected = selected == p,
                             onClick = { toggle(p) },
                             viz = { m ->
                                 WaveIcon(
                                     action = p,
                                     modifier = m.height(36.dp),
-                                    tint = if (selected == p) Yozakura.Moon else Yozakura.Soft,
+                                    tint = if (selected == p) scheme.secondary else scheme.onSurfaceVariant,
                                 )
                             },
                         )
@@ -442,8 +478,8 @@ private fun FriendToyBoards(vm: FriendsViewModel, kind: String, toyAck: String?)
         modifier = Modifier
             .fillMaxWidth()
             .height(56.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Yozakura.Ember)
+            .clip(MaterialTheme.shapes.medium)
+            .background(scheme.error)
             .clickable {
                 trail.clear()
                 live = false
@@ -452,8 +488,14 @@ private fun FriendToyBoards(vm: FriendsViewModel, kind: String, toyAck: String?)
                 vm.sendToyCommand("off")
             },
     ) {
+        Icon(
+            Lucide.CircleStop,
+            contentDescription = null, tint = scheme.onError,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.size(8.dp))
         Text(
-            "STOP", color = Color.White,
+            "STOP", color = scheme.onError,
             fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp,
             letterSpacing = 1.sp,
         )

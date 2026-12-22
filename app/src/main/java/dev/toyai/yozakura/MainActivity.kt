@@ -2,6 +2,7 @@ package dev.toyai.yozakura
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
@@ -54,13 +55,19 @@ import dev.toyai.yozakura.ui.PlaybackScreen
 import dev.toyai.yozakura.ui.SettingsScreen
 import dev.toyai.yozakura.ui.Yozakura
 import dev.toyai.yozakura.ui.YozakuraTheme
+import dev.toyai.yozakura.ui.muted
 
 class MainActivity : ComponentActivity() {
     /** Kept so the lifecycle hooks can hand the view model to the overlay. */
     private var vm: ChatViewModel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // The app is always dark, even when the system is in light mode, so
+        // the system bar icons must always be light as well.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         // Resume background playback if the user has it enabled, and keep the
         // friends relay socket alive whenever a relay session exists.
@@ -118,6 +125,9 @@ fun YozakuraApp(vm: ChatViewModel) {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        // Screens draw edge to edge and handle their own system-bar insets,
+        // so header and composer bands paint behind the status and gesture bars.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showBar) {
                 // Extend the bar's surface all the way under the system
@@ -144,10 +154,10 @@ fun YozakuraApp(vm: ChatViewModel) {
                             icon = { Icon(tab.icon, contentDescription = tab.label) },
                             label = { Text(tab.label) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Yozakura.Blossom,
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
                                 selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unselectedIconColor = Yozakura.Dim,
-                                unselectedTextColor = Yozakura.Dim,
+                                unselectedIconColor = MaterialTheme.colorScheme.muted,
+                                unselectedTextColor = MaterialTheme.colorScheme.muted,
                                 indicatorColor = MaterialTheme.colorScheme.surfaceVariant,
                             ),
                         )

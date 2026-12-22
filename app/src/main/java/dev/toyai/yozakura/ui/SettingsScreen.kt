@@ -24,12 +24,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -133,11 +135,11 @@ private fun SettingsHub(onOpen: (String) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(horizontal = 20.dp),
     ) {
-        Text("Setup", style = MaterialTheme.typography.titleLarge,
-             modifier = Modifier.padding(bottom = 14.dp))
+        ScreenTitle("Setup", modifier = Modifier.padding(vertical = 12.dp))
         HubRow(Lucide.Wifi, "Connectivity", "Server address, connection and Bluetooth",
             "connectivity", onOpen)
         HubRow(Lucide.Vibrate, "Device", "Toy family and prefix targeting",
@@ -161,7 +163,7 @@ private fun HubRow(
             .fillMaxWidth()
             .padding(vertical = 5.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable { onOpen(route) }
             .padding(horizontal = 14.dp, vertical = 13.dp),
     ) {
@@ -169,18 +171,19 @@ private fun HubRow(
             modifier = Modifier
                 .size(38.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Yozakura.Panel2),
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = Yozakura.Blossom,
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
                  modifier = Modifier.size(19.dp))
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(title, color = Yozakura.Paper, fontSize = 14.sp, lineHeight = 19.sp,
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, lineHeight = 19.sp,
                  fontWeight = FontWeight.SemiBold)
-            Text(blurb, color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp)
+            Text(blurb, color = MaterialTheme.colorScheme.muted, fontSize = 11.sp, lineHeight = 15.sp)
         }
-        Icon(Lucide.ChevronRight, contentDescription = null, tint = Yozakura.Dim,
+        Icon(Lucide.ChevronRight, contentDescription = null,
+             tint = MaterialTheme.colorScheme.muted,
              modifier = Modifier.size(18.dp))
     }
 }
@@ -193,26 +196,28 @@ private fun CategoryPage(title: String, icon: ImageVector, onBack: () -> Unit,
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(horizontal = 20.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Lucide.ChevronLeft, contentDescription = "Back",
-                tint = Yozakura.Soft,
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onBack() }
-                    .padding(6.dp),
-            )
-            Spacer(Modifier.size(8.dp))
-            Icon(icon, contentDescription = null, tint = Yozakura.Blossom,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    Lucide.ChevronLeft, contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.size(4.dp))
+            Icon(icon, contentDescription = null,
+                 tint = MaterialTheme.colorScheme.primary,
                  modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
             Text(title, style = MaterialTheme.typography.titleLarge)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         content()
         Spacer(Modifier.height(20.dp))
     }
@@ -225,7 +230,7 @@ private fun Panel(title: String, content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(16.dp),
     ) {
         Column {
@@ -245,6 +250,7 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
     val mode by vm.connectionMode.collectAsState()
     val backend by vm.modelBackend.collectAsState()
     val direct = mode == "direct"
+    val errorColor = MaterialTheme.colorScheme.error
     // The URL field only applies to Custom (direct) and Server mode; presets
     // keep their own saved address, so the field resets when the preset changes.
     var url by remember(mode, backend) {
@@ -283,17 +289,18 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
     Panel(if (direct) "Model server" else "Server") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.Canvas(modifier = Modifier.size(8.dp)) {
-                drawCircle(if (health != null) Yozakura.Jade else Yozakura.EmberHi)
+                drawCircle(if (health != null) Yozakura.Jade else errorColor)
             }
             Spacer(Modifier.size(8.dp))
             Text(
                 if (health != null) "Connected" else "Not connected",
-                color = if (health != null) Yozakura.Jade else Yozakura.Blush,
+                color = if (health != null) Yozakura.Jade
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp, lineHeight = 18.sp,
             )
         }
         if (health != null) {
-            Text(prettyModel(health!!), color = Yozakura.Dim, fontSize = 11.sp,
+            Text(prettyModel(health!!), color = MaterialTheme.colorScheme.muted, fontSize = 11.sp,
                  lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(10.dp))
@@ -314,26 +321,15 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
             OutlinedTextField(
                 value = url,
                 onValueChange = { url = it; saved = false; urlError = null },
-                label = {
-                    Text(if (direct) "Model server URL" else "Server URL", color = Yozakura.Dim)
-                },
+                label = { Text(if (direct) "Model server URL" else "Server URL") },
                 singleLine = true,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Yozakura.Panel,
-                    unfocusedContainerColor = Yozakura.Panel,
-                    focusedIndicatorColor = Yozakura.Blossom,
-                    unfocusedIndicatorColor = Yozakura.Line,
-                    cursorColor = Yozakura.Blossom,
-                    focusedTextColor = Yozakura.Paper,
-                    unfocusedTextColor = Yozakura.Paper,
-                    focusedLabelColor = Yozakura.Blossom,
-                ),
+                colors = surfaceFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
             urlError?.let { reason ->
                 Text(
                     reason,
-                    color = Yozakura.EmberHi, fontSize = 11.sp, lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.error, fontSize = 11.sp, lineHeight = 16.sp,
                 )
             }
         } else {
@@ -341,7 +337,7 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
             Text(
                 "Using " + if (backend == "llamacpp") vm.settings.llamaCppUrl
                           else vm.settings.lmStudioUrl,
-                color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.muted, fontSize = 11.sp, lineHeight = 16.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
@@ -350,23 +346,14 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
             OutlinedTextField(
                 value = token,
                 onValueChange = { token = it; saved = false },
-                label = { Text("API token", color = Yozakura.Dim) },
+                label = { Text("API token") },
                 singleLine = true,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Yozakura.Panel,
-                    unfocusedContainerColor = Yozakura.Panel,
-                    focusedIndicatorColor = Yozakura.Blossom,
-                    unfocusedIndicatorColor = Yozakura.Line,
-                    cursorColor = Yozakura.Blossom,
-                    focusedTextColor = Yozakura.Paper,
-                    unfocusedTextColor = Yozakura.Paper,
-                    focusedLabelColor = Yozakura.Blossom,
-                ),
+                colors = surfaceFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
                 "Leave empty unless the server was started with TOY_API_TOKEN.",
-                color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.muted, fontSize = 11.sp, lineHeight = 16.sp,
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -389,9 +376,7 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
                         saved = true
                     }
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Yozakura.Blossom, contentColor = Color(0xFF2A0F1D),
-                ),
+                colors = primaryButtonColors(),
             ) { Text("Save") }
             Button(
                 onClick = {
@@ -410,9 +395,7 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
                         }
                     }
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Yozakura.Panel2, contentColor = Yozakura.Paper,
-                ),
+                colors = secondaryButtonColors(),
             ) { Text("Test") }
         }
         if (saved) {
@@ -434,29 +417,33 @@ private fun prettyModel(raw: String): String =
 /** One selectable connection-mode card, same shape as the toy family rows. */
 @Composable
 private fun ModeCard(title: String, blurb: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (selected) Yozakura.Blossom.copy(alpha = 0.10f) else Yozakura.Panel)
+            .background(
+                if (selected) scheme.primary.copy(alpha = 0.10f)
+                else scheme.surfaceContainerHigh
+            )
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) Yozakura.Blossom else Yozakura.Line,
+                color = if (selected) scheme.primary else scheme.outlineVariant,
                 shape = shape,
             )
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Yozakura.Paper, fontSize = 13.sp, lineHeight = 18.sp,
+            Text(title, color = scheme.onSurface, fontSize = 13.sp, lineHeight = 18.sp,
                  fontWeight = FontWeight.SemiBold)
-            Text(blurb, color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp)
+            Text(blurb, color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp)
         }
         if (selected) {
             Icon(Lucide.Check, contentDescription = null,
-                 tint = Yozakura.Blossom, modifier = Modifier.size(18.dp))
+                 tint = scheme.primary, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -472,7 +459,7 @@ private fun BluetoothRow(onBtTick: () -> Unit) {
     val ready = ToyBle.isReady(context)
 
     val (statusText, statusColor) = when {
-        !supported -> "No Bluetooth" to Yozakura.Blush
+        !supported -> "No Bluetooth" to androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
         !enabled -> "Bluetooth off" to Yozakura.Lantern
         missing.isNotEmpty() -> "Permission needed" to Yozakura.Lantern
         else -> "Connected" to Yozakura.Jade
@@ -500,9 +487,7 @@ private fun BluetoothRow(onBtTick: () -> Unit) {
             Button(
                 onClick = { runCatching { context.startActivity(ToyBle.enableIntent()) } },
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Yozakura.Panel2, contentColor = Yozakura.Paper,
-                ),
+                colors = secondaryButtonColors(),
             ) { Text("Enable") }
         }
         if (supported && enabled && missing.isNotEmpty() &&
@@ -511,9 +496,7 @@ private fun BluetoothRow(onBtTick: () -> Unit) {
             Button(
                 onClick = { permissionLauncher.launch(missing.toTypedArray()) },
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Yozakura.Panel2, contentColor = Yozakura.Paper,
-                ),
+                colors = secondaryButtonColors(),
             ) { Text("Grant") }
         }
     }
@@ -529,56 +512,40 @@ private fun DeviceBody(vm: ChatViewModel) {
 
     Panel("Toy family") {
         dev.toyai.yozakura.data.Devices.ALL.forEach { profile ->
-            val selected = deviceId == profile.id
-            val shape = RoundedCornerShape(12.dp)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(if (selected) Yozakura.Blossom.copy(alpha = 0.10f) else Yozakura.Panel)
-                    .border(
-                        width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) Yozakura.Blossom else Yozakura.Line,
-                        shape = shape,
-                    )
-                    .clickable { vm.setDevice(profile.id) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(profile.name, color = Yozakura.Paper,
-                         fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text(profile.blurb, color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp)
-                }
-                if (selected) {
-                    Icon(Lucide.Check, contentDescription = null,
-                         tint = Yozakura.Blossom, modifier = Modifier.size(18.dp))
-                }
-            }
+            ModeCard(
+                title = profile.name,
+                blurb = profile.blurb,
+                selected = deviceId == profile.id,
+                onClick = { vm.setDevice(profile.id) },
+            )
             Spacer(Modifier.height(8.dp))
         }
 
         if (deviceId == "lovespouse") {
-            Text("Prefix family", color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
+            Text("Prefix family", color = MaterialTheme.colorScheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
                  fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
             ) {
+                val scheme = MaterialTheme.colorScheme
                 val chipShape = RoundedCornerShape(9.dp)
                 @Composable
                 fun chip(label: String, on: Boolean, onClick: () -> Unit) {
                     Text(
                         label,
-                        color = if (on) Yozakura.Blossom else Yozakura.Soft,
+                        color = if (on) scheme.primary else scheme.onSurfaceVariant,
                         fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(chipShape)
-                            .background(if (on) Yozakura.Blossom.copy(alpha = 0.12f) else Yozakura.Panel)
+                            .background(
+                                if (on) scheme.primary.copy(alpha = 0.12f)
+                                else scheme.surfaceContainerHigh
+                            )
                             .border(
                                 width = 1.dp,
-                                color = if (on) Yozakura.Blossom else Yozakura.Line,
+                                color = if (on) scheme.primary else scheme.outlineVariant,
                                 chipShape,
                             )
                             .clickable(onClick = onClick)
@@ -593,7 +560,7 @@ private fun DeviceBody(vm: ChatViewModel) {
             Spacer(Modifier.height(8.dp))
             Text(
                 "Keep Auto to try every known family until one responds.",
-                color = Yozakura.Dim, fontSize = 11.sp, lineHeight = 15.sp,
+                color = MaterialTheme.colorScheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
             )
         }
     }
@@ -626,11 +593,13 @@ private fun PlaybackBody(vm: ChatViewModel) {
     Panel("Background playback") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Keep running in background", color = Yozakura.Paper,
+                Text("Keep running in background",
+                     color = MaterialTheme.colorScheme.onSurface,
                      fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "Patterns keep playing when the app is closed.",
-                    color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.muted,
+                    fontSize = 12.sp, lineHeight = 16.sp,
                 )
             }
             Spacer(Modifier.size(10.dp))
@@ -642,10 +611,7 @@ private fun PlaybackBody(vm: ChatViewModel) {
                         android.Manifest.permission.POST_NOTIFICATIONS
                     ) else vm.setBackgroundKeepAlive(on)
                 },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Yozakura.Ink,
-                    checkedTrackColor = Yozakura.Blossom,
-                ),
+                colors = yozakuraSwitchColors(),
             )
         }
     }
@@ -654,11 +620,13 @@ private fun PlaybackBody(vm: ChatViewModel) {
     Panel("Floating control") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Show over other apps", color = Yozakura.Paper,
+                Text("Show over other apps",
+                     color = MaterialTheme.colorScheme.onSurface,
                      fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "A small pause card with the live waveform appears when you leave the app.",
-                    color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.muted,
+                    fontSize = 12.sp, lineHeight = 16.sp,
                 )
             }
             Spacer(Modifier.size(10.dp))
@@ -679,10 +647,7 @@ private fun PlaybackBody(vm: ChatViewModel) {
                         overlay = false
                     }
                 },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Yozakura.Ink,
-                    checkedTrackColor = Yozakura.Blossom,
-                ),
+                colors = yozakuraSwitchColors(),
             )
         }
     }
@@ -698,22 +663,21 @@ private fun AppearanceBody(vm: ChatViewModel) {
     Panel("Colors") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Material You", color = Yozakura.Paper, fontSize = 14.sp, lineHeight = 19.sp,
+                Text("Material You", color = MaterialTheme.colorScheme.onSurface,
+                     fontSize = 14.sp, lineHeight = 19.sp,
                      fontWeight = FontWeight.SemiBold)
                 Text(
                     if (supported) "Colors from your wallpaper."
                     else "Needs Android 12 or newer.",
-                    color = Yozakura.Dim, fontSize = 12.sp, lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.muted,
+                    fontSize = 12.sp, lineHeight = 16.sp,
                 )
             }
             Switch(
                 checked = dynamic && supported,
                 onCheckedChange = { vm.setDynamicColors(it) },
                 enabled = supported,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Yozakura.Ink,
-                    checkedTrackColor = Yozakura.Blossom,
-                ),
+                colors = yozakuraSwitchColors(),
             )
         }
     }
