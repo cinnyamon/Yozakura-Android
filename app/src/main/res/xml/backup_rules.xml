@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "yozakura" preferences file holds the encrypted secret blobs; keep
+     it out of cloud and adb backups so a stolen backup never carries a
+     token. Chat history (filesDir) still backs up normally. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="yozakura.xml" />
+</full-backup-content>

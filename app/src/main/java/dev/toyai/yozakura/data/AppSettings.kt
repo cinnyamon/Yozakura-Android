@@ -14,10 +14,35 @@ class AppSettings(context: Context) {
         get() = prefs.getString("base_url", "http://10.0.2.2:8000") ?: "http://10.0.2.2:8000"
         set(value) = prefs.edit().putString("base_url", value).apply()
 
-    /** Shared secret for the Yozakura backend (TOY_API_TOKEN); "" = none. */
+    /** Shared secret for the Yozakura backend (TOY_API_TOKEN); "" = none.
+     *  Stored Keystore-encrypted; see [Secrets]. */
     var apiToken: String
-        get() = prefs.getString("api_token", "") ?: ""
-        set(value) = prefs.edit().putString("api_token", value.trim()).apply()
+        get() = readSecret("api_token") ?: ""
+        set(value) = writeSecret("api_token", value.trim())
+
+    // ------------------------------------------------------ secret storage
+    // Secrets live under a "<name>_enc" key as a Keystore-encrypted blob.
+    // An older plaintext "<name>" key is still readable (one-time migration
+    // happens on the next write) and an undecryptable blob falls back to it.
+
+    private fun readSecret(name: String): String? {
+        prefs.getString("${name}_enc", null)?.let { enc ->
+            Secrets.decrypt(enc)?.let { return it }
+        }
+        return prefs.getString(name, null)
+    }
+
+    private fun writeSecret(name: String, value: String) {
+        val editor = prefs.edit()
+        if (value.isEmpty()) {
+            editor.remove("${name}_enc").remove(name)
+        } else {
+            val enc = Secrets.encrypt(value)
+            if (enc != null) editor.putString("${name}_enc", enc).remove(name)
+            else editor.putString(name, value) // Keystore unavailable: keep working
+        }
+        editor.apply()
+    }
 
     /**
      * "server" = talk to a Yozakura backend (chats live there), "direct" =

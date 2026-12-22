@@ -68,6 +68,7 @@ import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Vibrate
 import com.composables.icons.lucide.Wifi
+import dev.toyai.yozakura.data.UrlPolicy
 import dev.toyai.yozakura.data.ToyBle
 
 
@@ -260,6 +261,9 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
     // Shared-secret token for server mode; empty means the server has no
     // TOY_API_TOKEN configured (the common local case).
     var token by remember { mutableStateOf(vm.settings.apiToken) }
+    // Why the typed URL was rejected: Android blocks cleartext HTTP to
+    // anything but loopback/Tailscale hosts (see UrlPolicy).
+    var urlError by remember { mutableStateOf<String?>(null) }
 
     Panel("Connection") {
         ModeCard(
@@ -309,7 +313,7 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = url,
-                onValueChange = { url = it; saved = false },
+                onValueChange = { url = it; saved = false; urlError = null },
                 label = {
                     Text(if (direct) "Model server URL" else "Server URL", color = Yozakura.Dim)
                 },
@@ -326,6 +330,12 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
+            urlError?.let { reason ->
+                Text(
+                    reason,
+                    color = Yozakura.EmberHi, fontSize = 11.sp, lineHeight = 16.sp,
+                )
+            }
         } else {
             Spacer(Modifier.height(8.dp))
             Text(
@@ -363,18 +373,21 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = {
-                    if (direct) {
-                        if (backend == "custom") vm.setModelUrl(url) else vm.init()
-                    } else {
-                        val u = url.trim().trimEnd('/')
-                        vm.settings.baseUrl = u
-                        vm.settings.apiToken = token.trim()
-                        ServiceLocator.api.baseUrl = u
-                        ServiceLocator.api.apiToken = token.trim().ifEmpty { null }
-                        vm.clearError()
-                        vm.refreshChats()
+                    urlError = UrlPolicy.violation(url)
+                    if (urlError == null) {
+                        if (direct) {
+                            if (backend == "custom") vm.setModelUrl(url) else vm.init()
+                        } else {
+                            val u = url.trim().trimEnd('/')
+                            vm.settings.baseUrl = u
+                            vm.settings.apiToken = token.trim()
+                            ServiceLocator.api.baseUrl = u
+                            ServiceLocator.api.apiToken = token.trim().ifEmpty { null }
+                            vm.clearError()
+                            vm.refreshChats()
+                        }
+                        saved = true
                     }
-                    saved = true
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Yozakura.Blossom, contentColor = Color(0xFF2A0F1D),
@@ -382,16 +395,19 @@ private fun ConnectivityBody(vm: ChatViewModel, btTick: Int, onBtTick: () -> Uni
             ) { Text("Save") }
             Button(
                 onClick = {
-                    if (direct) {
-                        if (backend == "custom") vm.setModelUrl(url)
-                        vm.init()
-                    } else {
-                        val u = url.trim().trimEnd('/')
-                        vm.settings.baseUrl = u
-                        vm.settings.apiToken = token.trim()
-                        ServiceLocator.api.baseUrl = u
-                        ServiceLocator.api.apiToken = token.trim().ifEmpty { null }
-                        vm.init()
+                    urlError = UrlPolicy.violation(url)
+                    if (urlError == null) {
+                        if (direct) {
+                            if (backend == "custom") vm.setModelUrl(url)
+                            vm.init()
+                        } else {
+                            val u = url.trim().trimEnd('/')
+                            vm.settings.baseUrl = u
+                            vm.settings.apiToken = token.trim()
+                            ServiceLocator.api.baseUrl = u
+                            ServiceLocator.api.apiToken = token.trim().ifEmpty { null }
+                            vm.init()
+                        }
                     }
                 },
                 colors = ButtonDefaults.buttonColors(

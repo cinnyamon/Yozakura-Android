@@ -19,11 +19,14 @@
     <!-- Floating pause/pattern control drawn over other apps while backgrounded. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
-    <!-- Local-only backend (emulator 10.0.2.2 / Tailscale / LAN): cleartext HTTP is intentional. -->
+    <!-- TLS everywhere; cleartext only for loopback/emulator/Tailscale via
+         the network security config, and the secret prefs file is kept out
+         of backups. -->
     <application
         android:label="Yozakura"
         android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:fullBackupContent="@xml/backup_rules"
         android:theme="@style/Theme.Yozakura">
         <activity
             android:name=".MainActivity"
