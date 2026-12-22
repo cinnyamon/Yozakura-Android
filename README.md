@@ -10,15 +10,14 @@ This project was done with the help of locally ran AI. So expect some bugs or is
 Package `dev.toyai.yozakura`, minSdk 26, target/compileSdk 35.
 Kotlin + Jetpack Compose
 
-## Run the Server on your PC
+## Run the Server on your PC (OPTIONAL)
+This is only if you want to store the messages as well as the characters on your PC. It's a legacy feature that will eventually be phased out. Used to be good for the time when I only had a web app and wanted to share chats between.
 Go to [Yozakura Server](https://github.com/cinnyamon/Yozakura-Server) and follow the instructions from there.
 
 ## Download
 
 Grab the latest `Yozakura.apk` from the
 [Releases](https://github.com/cinnyamon/Yozakura-Android/releases) page.
-Every `v*` tag builds and publishes an APK automatically. Debug-signed, so it
-installs anywhere without a store.
 
 ## What you can do
 
