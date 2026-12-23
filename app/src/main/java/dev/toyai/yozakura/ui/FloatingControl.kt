@@ -6,44 +6,290 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.PointF
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import dev.toyai.yozakura.data.AppSettings
+import dev.toyai.yozakura.data.PatternSchedule
+import dev.toyai.yozakura.data.SavedPattern
+import dev.toyai.yozakura.data.buildPatternSchedule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlin.math.sqrt
 
-// Plain-View ARGB mirrors of the Compose palette (Paint/GradientDrawable need Ints).
-private val Ink = Yozakura.Ink.toArgb()
-private val Line = Yozakura.Line.toArgb()
-private val Paper = Yozakura.Paper.toArgb()
-private val Dim = Yozakura.Dim.toArgb()
-private val Blossom = Yozakura.Blossom.toArgb()
-private val Jade = Yozakura.Jade.toArgb()
-private val Panel2 = Yozakura.Panel2.toArgb()
 private fun withAlpha(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
+
+/** Plain-View ARGB snapshot of the active theme for the overlay card. */
+private data class FloatingPalette(
+    val bg: Int,
+    val stroke: Int,
+    val text: Int,
+    val muted: Int,
+    val accent: Int,
+    val onAccent: Int,
+    val chip: Int,
+)
+
+private data class FloatingButton(
+    val key: String,
+    val label: String,
+    val action: String? = null,
+    val pattern: SavedPattern? = null,
+)
+
+private data class FloatingUiConfig(
+    val showWave: Boolean = true,
+    val pausePos: String = "top_end",
+)
+
+private data class FloatingModel(
+    val title: String,
+    val paused: Boolean,
+    val segs: List<WaveSeg>,
+    val level: Float? = null,
+    val progress: Float? = null,
+    val activeKey: String? = null,
+)
+
+private data class FloatingWave(
+    val title: String,
+    val segs: List<WaveSeg>,
+    val level: Float? = null,
+    val activeKey: String? = null,
+)
+
+private class FloatingCallbacks(
+    val onPause: () -> Unit,
+    val onQuick: (FloatingButton) -> Unit,
+)
+
+private class OverlayGestures(
+    val onDragBy: (Float, Float) -> Boolean,
+    val onDragEnd: (Boolean) -> Unit,
+    val onHoldClose: () -> Unit,
+)
+
+internal fun floatingWidthFraction(size: String): Float = when (size) {
+    "small" -> 0.25f
+    "large" -> 0.40f
+    else -> 0.33f
+}
+
+private fun floatingWidthPx(screenWidthPx: Int, density: Float, size: String): Int =
+    maxOf((screenWidthPx * floatingWidthFraction(size)).toInt(), (112f * density).toInt())
+        .coerceAtMost((screenWidthPx - 16f * density).toInt().coerceAtLeast(1))
+
+private fun floatingWidthDp(screenWidthDp: Float, size: String): Float =
+    maxOf(screenWidthDp * floatingWidthFraction(size), 112f)
+        .coerceAtMost((screenWidthDp - 16f).coerceAtLeast(96f))
+
+private val builtInFloatingButtons = listOf(
+    "speed1" to "1", "speed2" to "2", "speed3" to "3",
+    "pattern4" to "P4", "pattern5" to "P5", "pattern6" to "P6",
+    "pattern7" to "P7", "pattern8" to "P8", "pattern9" to "P9",
+)
+
+private fun floatingButtons(keys: Set<String>, patterns: List<SavedPattern>): List<FloatingButton> {
+    val out = ArrayList<FloatingButton>()
+    builtInFloatingButtons.forEach { (action, label) ->
+        if (action in keys) out.add(FloatingButton(action, label, action = action))
+    }
+    patterns.forEach { p ->
+        val key = "p:${p.id}"
+        if (key in keys) out.add(FloatingButton(key, shortPatternLabel(p), pattern = p))
+    }
+    return out
+}
+
+private fun shortPatternLabel(p: SavedPattern): String {
+    val raw = p.name.trim().ifEmpty { "Pattern" }
+    return if (raw.length <= 10) raw else raw.take(9).trimEnd() + "…"
+}
+
+private fun floatingPalette(scheme: ColorScheme, accentName: String): FloatingPalette {
+    val accent = when (accentName) {
+        "blossom" -> Yozakura.Blossom
+        "jade" -> Yozakura.Jade
+        "moon" -> Yozakura.Moon
+        "lantern" -> Yozakura.Lantern
+        else -> scheme.primary
+    }
+    val onAccent = when (accentName) {
+        "blossom" -> Color(0xFF2A0F1D)
+        "jade" -> Color(0xFF0F2A20)
+        "moon" -> Color(0xFF1A1322)
+        "lantern" -> Color(0xFF2A1A05)
+        else -> scheme.onPrimary
+    }
+    return FloatingPalette(
+        bg = withAlpha(scheme.surfaceContainerHigh.toArgb(), 250),
+        stroke = scheme.outlineVariant.toArgb(),
+        text = scheme.onSurface.toArgb(),
+        muted = scheme.onSurfaceVariant.toArgb(),
+        accent = accent.toArgb(),
+        onAccent = onAccent.toArgb(),
+        chip = scheme.surfaceContainerHighest.toArgb(),
+    )
+}
+
+private fun overlayPalette(context: Context, settings: AppSettings): FloatingPalette {
+    val scheme = if (settings.dynamicColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        dynamicDarkColorScheme(context) else YozakuraColors
+    return floatingPalette(scheme, settings.floatingAccent)
+}
+
+private fun buildFloatingWave(
+    run: String?,
+    activePattern: SavedPattern?,
+    schedule: PatternSchedule?,
+    paused: Boolean,
+    sampleWhenIdle: Boolean,
+): FloatingWave {
+    if (activePattern != null) {
+        val slots = schedule?.takeIf { it.patternId == activePattern.id }?.slots
+            ?: buildPatternSchedule(
+                activePattern.steps, activePattern.intervalMs, activePattern.durationMs,
+                activePattern.randomOrder, activePattern.maxIntervalMs,
+                seed = activePattern.id.hashCode().toLong(),
+            )
+        return FloatingWave(
+            title = activePattern.name,
+            segs = timelineFor(slots, activePattern.durationMs),
+            activeKey = "p:${activePattern.id}",
+        )
+    }
+    if (run != null) {
+        val level = actionLevel(run)
+        return if (level != null) {
+            FloatingWave(actionTitle(run), emptyList(), level = level, activeKey = run)
+        } else {
+            FloatingWave(actionTitle(run), actionWave(run, compact = true), activeKey = run)
+        }
+    }
+    if (sampleWhenIdle) {
+        val slots = buildPatternSchedule(listOf("speed1", "speed3"), 1200L, 6000L, seed = 7L)
+        return FloatingWave("Preview", timelineFor(slots, 6000L))
+    }
+    return FloatingWave(
+        title = if (paused) "Paused" else "Idle",
+        segs = listOf(WaveSeg(0.04f, 0.04f, 1000)),
+    )
+}
+
+/** Live preview of the floating card in Setup, rendered with the same view. */
+@Composable
+internal fun FloatingPreview(
+    vm: ChatViewModel,
+    accent: String,
+    size: String,
+    pausePos: String,
+    showWave: Boolean,
+    buttonKeys: Set<String>,
+    modifier: Modifier = Modifier,
+) {
+    val pid by vm.playingPatternId.collectAsState()
+    val run by vm.runningAction.collectAsState()
+    val paused by vm.paused.collectAsState()
+    val head by vm.patternHead.collectAsState()
+    val schedule by vm.patternSchedule.collectAsState()
+    val patterns by vm.patternList.collectAsState()
+
+    val activePattern = remember(pid, patterns) {
+        pid?.let { id -> patterns.firstOrNull { it.id == id } }
+    }
+    val wave = remember(run, activePattern?.id, schedule, patterns, paused) {
+        buildFloatingWave(run, activePattern, schedule, paused, sampleWhenIdle = true)
+    }
+    val sample = activePattern == null && run == null
+    val model = FloatingModel(
+        title = wave.title,
+        paused = paused,
+        segs = wave.segs,
+        level = wave.level,
+        progress = when {
+            activePattern != null -> head
+            sample -> 0.34f
+            else -> null
+        },
+        activeKey = if (sample) "speed1" else wave.activeKey,
+    )
+    val buttons = remember(buttonKeys, patterns) { floatingButtons(buttonKeys, patterns) }
+    val scheme = MaterialTheme.colorScheme
+    val palette = floatingPalette(scheme, accent)
+    val config = FloatingUiConfig(showWave, pausePos)
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
+    val cardWidth = floatingWidthDp(screenWidthDp, size).dp
+    val stageShape = RoundedCornerShape(14.dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(stageShape)
+            .background(scheme.surface)
+            .border(1.dp, scheme.outlineVariant, stageShape)
+            .padding(vertical = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        AndroidView(
+            modifier = Modifier.width(cardWidth).wrapContentHeight(),
+            factory = { ctx -> FloatingCardView(ctx) },
+            update = { view ->
+                view.bind(config, palette, buttons, interactive = false, callbacks = null, model = model)
+            },
+        )
+    }
+}
 
 /**
  * A small draggable card drawn over other apps while Yozakura is in the
- * background. It shows the waveform of whatever is playing (saved or AI pattern,
- * or a lone speed) with a playhead, plus a single pause/resume button.
+ * background. It shows the waveform of whatever is playing, a pause/resume
+ * button, and any quick controls the user chose in Setup.
  *
- * The window is owned by the WindowManager so it survives the activity being
- * stopped. It is built from plain Views (not Compose) because a WindowManager
- * window has no activity lifecycle to host a ComposeView, and it reads playback
- * state straight from the [ChatViewModel] via coroutines.
+ * Drag it to the bottom edge, or hold it for a moment, to close it. The window
+ * is owned by WindowManager and built from plain Views; playback state comes
+ * straight from [ChatViewModel] via coroutines.
  */
 object FloatingControl {
     private var windowManager: WindowManager? = null
@@ -72,109 +318,140 @@ object FloatingControl {
         val manager = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val d = app.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
+        val dm = app.resources.displayMetrics
+        val settings = AppSettings(app)
 
-        val card = LinearLayout(app).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = 18f * d
-                setColor(withAlpha(Ink, 245))
-                setStroke(dp(1), Line)
-            }
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
-
-        val dot = View(app).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Jade)
-            }
-        }
-        val title = TextView(app).apply {
-            setTextColor(Paper)
-            textSize = 12f
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(7), 0, dp(7), 0)
-        }
-        val button = PausePlayButton(app)
-        button.setOnClickListener { vm.togglePause() }
-
-        val header = LinearLayout(app).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(dot, LinearLayout.LayoutParams(dp(7), dp(7)))
-        header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(button, LinearLayout.LayoutParams(dp(34), dp(34)))
-        card.addView(header)
-
-        val wave = WaveView(app)
-        card.addView(
-            wave,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)),
+        vm.refreshPatterns()
+        val palette = overlayPalette(app, settings)
+        val config = FloatingUiConfig(
+            showWave = settings.floatingShowWave,
+            pausePos = settings.floatingPausePos,
         )
-
-        // Drag anywhere on the card to move the window.
-        var lastX = 0f
-        var lastY = 0f
-        card.setOnTouchListener { _, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { lastX = e.rawX; lastY = e.rawY; true }
-                MotionEvent.ACTION_MOVE -> {
-                    val p = params ?: return@setOnTouchListener true
-                    p.x += (e.rawX - lastX).toInt()
-                    p.y += (e.rawY - lastY).toInt()
-                    lastX = e.rawX; lastY = e.rawY
-                    runCatching { windowManager?.updateViewLayout(card, p) }
-                    true
-                }
-                else -> false
-            }
+        val buttons = floatingButtons(settings.floatingButtons, vm.patterns.all())
+        val callbacks = FloatingCallbacks(
+            onPause = { vm.togglePause() },
+            onQuick = { button ->
+                val pattern = button.pattern
+                if (pattern != null) vm.toggleFloatingPattern(pattern)
+                else button.action?.let { vm.toggleQuickAction(it) }
+            },
+        )
+        val idle = FloatingModel(
+            title = "Idle",
+            paused = false,
+            segs = listOf(WaveSeg(0.04f, 0.04f, 1000)),
+        )
+        val card = FloatingCardView(app).apply {
+            bind(config, palette, buttons, interactive = true, callbacks = callbacks, model = idle)
         }
 
+        val widthPx = floatingWidthPx(dm.widthPixels, d, settings.floatingSize)
         val p = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            widthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
-        )
-        p.gravity = Gravity.TOP or Gravity.START
-        p.x = (app.resources.displayMetrics.widthPixels * 0.62f).toInt()
-        p.y = (app.resources.displayMetrics.heightPixels * 0.18f).toInt()
-        runCatching { manager.addView(card, p) }
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (dm.widthPixels - widthPx - dp(12)).coerceAtLeast(dp(8))
+            y = (dm.heightPixels * 0.18f).toInt()
+        }
+
+        card.setOverlayGestures(OverlayGestures(
+            onDragBy = { dx, dy ->
+                val cur = params
+                if (cur == null) false else {
+                    val vw = root?.width ?: cur.width.coerceAtLeast(1)
+                    val vh = root?.height ?: 0
+                    cur.x = (cur.x + dx.toInt()).coerceIn(0, (dm.widthPixels - vw).coerceAtLeast(0))
+                    cur.y = (cur.y + dy.toInt()).coerceIn(0, (dm.heightPixels - vh).coerceAtLeast(0))
+                    runCatching { manager.updateViewLayout(card, cur) }
+                    cur.y + vh >= dm.heightPixels - dp(64)
+                }
+            },
+            onDragEnd = { close -> if (close) hide() },
+            onHoldClose = { hide() },
+        ))
+
+        val added = runCatching { manager.addView(card, p) }.isSuccess
+        if (!added) return
         windowManager = manager
         root = card
         params = p
         visible = true
 
-        // Drive the card from playback state until it is removed.
+        // Drive the card from playback state until it is removed. Waveforms
+        // are rebuilt only when the pattern/schedule/action changes; head
+        // ticks just move the playhead.
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         scope = s
         s.launch {
-            combine(vm.playingPatternId, vm.runningAction, vm.paused, vm.patternHead) {
-                    pid, run, paused, head ->
-                Quad(pid, run, paused, head)
-            }.collect { (pid, run, paused, head) ->
-                val pattern = pid?.let { id ->
-                    vm.patterns.all().firstOrNull { it.id == id }
+            var cachedPatternId: String? = null
+            var cachedPattern: SavedPattern? = null
+            var cachedSchedule: PatternSchedule? = null
+            var cachedSegs: List<WaveSeg> = emptyList()
+            var cachedRun: String? = null
+            var cachedRunWave: FloatingWave? = null
+
+            combine(
+                vm.playingPatternId, vm.runningAction, vm.paused, vm.patternHead,
+                vm.patternSchedule,
+            ) { pid, run, paused, head, schedule ->
+                State5(pid, run, paused, head, schedule)
+            }.collect { st ->
+                val pid = st.pid
+                if (pid != null) {
+                    if (cachedPatternId != pid) {
+                        cachedPatternId = pid
+                        cachedPattern = vm.patterns.all().firstOrNull { it.id == pid }
+                        cachedSchedule = null
+                        cachedSegs = emptyList()
+                    }
+                    val pattern = cachedPattern
+                    if (pattern != null) {
+                        if (cachedSegs.isEmpty() || cachedSchedule !== st.schedule) {
+                            val slots = st.schedule?.takeIf { it.patternId == pattern.id }?.slots
+                                ?: buildPatternSchedule(
+                                    pattern.steps, pattern.intervalMs, pattern.durationMs,
+                                    pattern.randomOrder, pattern.maxIntervalMs,
+                                    seed = pattern.id.hashCode().toLong(),
+                                )
+                            cachedSegs = timelineFor(slots, pattern.durationMs)
+                            cachedSchedule = st.schedule
+                        }
+                        card.updateModel(FloatingModel(
+                            title = pattern.name,
+                            paused = st.paused,
+                            segs = cachedSegs,
+                            progress = st.head,
+                            activeKey = "p:${pattern.id}",
+                        ))
+                        return@collect
+                    }
                 }
-                val segs = when {
-                    pattern != null ->
-                        timelineFor(pattern.steps, pattern.intervalMs, pattern.durationMs)
-                    run != null -> waveFor(run, compact = true)
-                    else -> listOf(WaveSeg(0.04f, 0.04f, 1000))
+                val run = st.run
+                if (run != null) {
+                    val wave = if (cachedRun == run) cachedRunWave!! else
+                        buildFloatingWave(run, null, null, st.paused, sampleWhenIdle = false).also {
+                            cachedRun = run
+                            cachedRunWave = it
+                        }
+                    card.updateModel(FloatingModel(
+                        title = wave.title,
+                        paused = st.paused,
+                        segs = wave.segs,
+                        level = wave.level,
+                        activeKey = wave.activeKey,
+                    ))
+                } else {
+                    val wave = buildFloatingWave(null, null, null, st.paused, sampleWhenIdle = false)
+                    card.updateModel(FloatingModel(
+                        title = wave.title,
+                        paused = st.paused,
+                        segs = wave.segs,
+                    ))
                 }
-                wave.setWave(segs)
-                wave.tint = if (paused) Dim else Blossom
-                wave.setProgress(if (pattern != null && !paused) head else null)
-                title.text = when {
-                    pattern != null -> pattern.name
-                    run != null -> actionTitle(run)
-                    else -> "Paused"
-                }
-                (dot.background as? GradientDrawable)?.setColor(if (paused) Dim else Jade)
-                button.paused = paused
             }
         }
     }
@@ -192,9 +469,12 @@ object FloatingControl {
     fun hide() {
         scope?.cancel()
         scope = null
-        val manager = windowManager ?: return
-        val card = root ?: return
-        runCatching { manager.removeView(card) }
+        val manager = windowManager
+        val card = root
+        if (manager != null && card != null) {
+            (card as? FloatingCardView)?.setOverlayGestures(null)
+            runCatching { manager.removeView(card) }
+        }
         windowManager = null
         root = null
         params = null
@@ -202,8 +482,12 @@ object FloatingControl {
     }
 }
 
-private data class Quad(
-    val pid: String?, val run: String?, val paused: Boolean, val head: Float,
+private data class State5(
+    val pid: String?,
+    val run: String?,
+    val paused: Boolean,
+    val head: Float,
+    val schedule: PatternSchedule?,
 )
 
 /** Human-readable title for a raw motor action, for the card's label. */
@@ -218,83 +502,564 @@ private fun actionTitle(action: String): String = when {
     else -> action
 }
 
+private fun circleDrawable(color: Int) = GradientDrawable().apply {
+    shape = GradientDrawable.OVAL
+    setColor(color)
+}
+
+private fun chipDrawable(palette: FloatingPalette, active: Boolean, density: Float) =
+    GradientDrawable().apply {
+        cornerRadius = 7f * density
+        if (active) {
+            setColor(palette.accent)
+        } else {
+            setColor(palette.chip)
+            setStroke((1f * density).toInt().coerceAtLeast(1), palette.stroke)
+        }
+    }
+
+/**
+ * The floating card itself, reused verbatim by the Setup preview so the
+ * preview never drifts from the real overlay.
+ */
+private class FloatingCardView(context: Context) : LinearLayout(context) {
+    private val d = resources.displayMetrics.density
+    private val handler = Handler(Looper.getMainLooper())
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+
+    private var palette: FloatingPalette? = null
+    private var title: TextView? = null
+    private var dot: View? = null
+    private var wave: WaveView? = null
+    private var pauseViews: MutableList<PausePlayButton> = mutableListOf()
+    private var quickViews: MutableList<Pair<TextView, FloatingButton>> = mutableListOf()
+    private var callbacks: FloatingCallbacks? = null
+    private var model: FloatingModel? = null
+    private var hintText: String? = null
+    private var buildKey: String? = null
+
+    private var gestures: OverlayGestures? = null
+    private var dragging = false
+    private var inCloseZone = false
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var lastRawX = 0f
+    private var lastRawY = 0f
+
+    private val holdHintRunnable = Runnable {
+        if (gestures != null && !dragging) {
+            hintText = "Hold to close…"
+            applyModel()
+        }
+    }
+    private val holdCloseRunnable = Runnable {
+        if (gestures != null && !dragging) {
+            hintText = null
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            gestures?.onHoldClose?.invoke()
+        }
+    }
+
+    fun bind(
+        config: FloatingUiConfig,
+        palette: FloatingPalette,
+        buttons: List<FloatingButton>,
+        interactive: Boolean,
+        callbacks: FloatingCallbacks?,
+        model: FloatingModel,
+    ) {
+        this.callbacks = callbacks
+        val key = buildString {
+            append(config.showWave).append('|').append(config.pausePos).append('|')
+            append(palette.hashCode()).append('|').append(interactive).append('|')
+            buttons.forEach { append(it.key).append(':').append(it.label).append(',') }
+        }
+        this.model = model
+        if (key != buildKey) {
+            buildKey = key
+            rebuild(config, palette, buttons, interactive)
+        } else {
+            applyModel()
+        }
+    }
+
+    fun updateModel(model: FloatingModel) {
+        this.model = model
+        applyModel()
+    }
+
+    fun setOverlayGestures(g: OverlayGestures?) {
+        gestures = g
+        if (g == null) {
+            cancelHoldTimers()
+            dragging = false
+            inCloseZone = false
+            alpha = 1f
+        }
+    }
+
+    private fun cancelHoldTimers() {
+        handler.removeCallbacks(holdHintRunnable)
+        handler.removeCallbacks(holdCloseRunnable)
+    }
+
+    private fun rebuild(
+        config: FloatingUiConfig,
+        palette: FloatingPalette,
+        buttons: List<FloatingButton>,
+        interactive: Boolean,
+    ) {
+        removeAllViews()
+        this.palette = palette
+        pauseViews = mutableListOf()
+        quickViews = mutableListOf()
+        title = null
+        dot = null
+        wave = null
+        hintText = null
+        alpha = 1f
+
+        orientation = VERTICAL
+        setPadding((10f * d).toInt(), (8f * d).toInt(), (10f * d).toInt(), (8f * d).toInt())
+        background = GradientDrawable().apply {
+            cornerRadius = 16f * d
+            setColor(palette.bg)
+            setStroke((1f * d).toInt().coerceAtLeast(1), palette.stroke)
+        }
+
+        fun newPause(): PausePlayButton {
+            val p = PausePlayButton(context, palette)
+            if (interactive) p.setOnClickListener { callbacks?.onPause?.invoke() }
+            return p
+        }
+
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val dotView = View(context).apply { background = circleDrawable(palette.muted) }
+        dot = dotView
+        header.addView(dotView, LinearLayout.LayoutParams((6f * d).toInt(), (6f * d).toInt()))
+
+        val titleView = TextView(context).apply {
+            setTextColor(palette.text)
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+            setPadding((5f * d).toInt(), 0, (5f * d).toInt(), 0)
+        }
+        title = titleView
+        header.addView(titleView, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        if (config.pausePos == "top_start") {
+            val pause = newPause()
+            val lp = LinearLayout.LayoutParams((28f * d).toInt(), (28f * d).toInt()).apply {
+                marginEnd = (5f * d).toInt()
+            }
+            header.addView(pause, 0, lp)
+            pauseViews.add(pause)
+        } else if (config.pausePos == "top_end") {
+            val pause = newPause()
+            val lp = LinearLayout.LayoutParams((28f * d).toInt(), (28f * d).toInt()).apply {
+                marginStart = (5f * d).toInt()
+            }
+            header.addView(pause, lp)
+            pauseViews.add(pause)
+        }
+        addView(header, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        if (config.showWave) {
+            val w = WaveView(context)
+            wave = w
+            addView(w, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (34f * d).toInt()).apply {
+                topMargin = (6f * d).toInt()
+            })
+        }
+
+        if (buttons.isNotEmpty()) {
+            val flow = FlowLayout(context, (4f * d).toInt())
+            buttons.forEach { button ->
+                val chip = TextView(context).apply {
+                    text = button.label
+                    setTextColor(palette.text)
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    includeFontPadding = false
+                    setPadding((7f * d).toInt(), (4f * d).toInt(), (7f * d).toInt(), (4f * d).toInt())
+                    background = chipDrawable(palette, false, d)
+                    if (interactive) setOnClickListener { callbacks?.onQuick?.invoke(button) }
+                }
+                flow.addView(chip, ViewGroup.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+                quickViews.add(chip to button)
+            }
+            addView(flow, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (6f * d).toInt()
+            })
+        }
+
+        if (config.pausePos.startsWith("bottom")) {
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = if (config.pausePos == "bottom_end") Gravity.END else Gravity.START
+            }
+            row.addView(newPause(), LinearLayout.LayoutParams((28f * d).toInt(), (28f * d).toInt()))
+            pauseViews.add(row.getChildAt(0) as PausePlayButton)
+            addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (6f * d).toInt()
+            })
+        }
+
+        applyModel()
+    }
+
+    private fun applyModel() {
+        val m = model ?: return
+        val pal = palette ?: return
+        title?.text = hintText ?: m.title
+        title?.setTextColor(if (hintText != null) pal.accent else pal.text)
+        val active = !m.paused && m.activeKey != null
+        (dot?.background as? GradientDrawable)?.setColor(if (active) pal.accent else pal.muted)
+        val tint = if (!active) pal.muted else pal.accent
+        wave?.setData(m.segs, m.level, m.progress, tint)
+        pauseViews.forEach { it.paused = m.paused }
+        quickViews.forEach { (view, button) ->
+            val on = button.key == m.activeKey
+            view.background = chipDrawable(pal, on, d)
+            view.setTextColor(if (on) pal.onAccent else pal.text)
+        }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val g = gestures ?: return super.dispatchTouchEvent(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downRawX = ev.rawX
+                downRawY = ev.rawY
+                lastRawX = ev.rawX
+                lastRawY = ev.rawY
+                dragging = false
+                inCloseZone = false
+                cancelHoldTimers()
+                handler.postDelayed(holdHintRunnable, HOLD_HINT_MS)
+                handler.postDelayed(holdCloseRunnable, HOLD_CLOSE_MS)
+                super.dispatchTouchEvent(ev)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging) {
+                    val dx = ev.rawX - downRawX
+                    val dy = ev.rawY - downRawY
+                    if (dx * dx + dy * dy > touchSlop * touchSlop) {
+                        dragging = true
+                        cancelHoldTimers()
+                        if (hintText != null) {
+                            hintText = null
+                            applyModel()
+                        }
+                        alpha = 1f
+                        val cancel = MotionEvent.obtain(ev)
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                        lastRawX = downRawX
+                        lastRawY = downRawY
+                    }
+                }
+                if (dragging) {
+                    val dx = ev.rawX - lastRawX
+                    val dy = ev.rawY - lastRawY
+                    lastRawX = ev.rawX
+                    lastRawY = ev.rawY
+                    val near = g.onDragBy(dx, dy)
+                    if (near != inCloseZone) {
+                        inCloseZone = near
+                        alpha = if (near) 0.72f else 1f
+                        hintText = if (near) "Release to close" else null
+                        applyModel()
+                    }
+                    return true
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+            MotionEvent.ACTION_UP -> {
+                cancelHoldTimers()
+                if (dragging) {
+                    val close = inCloseZone
+                    dragging = false
+                    inCloseZone = false
+                    alpha = 1f
+                    hintText = null
+                    applyModel()
+                    g.onDragEnd(close)
+                    return true
+                }
+                if (hintText != null) {
+                    hintText = null
+                    applyModel()
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                cancelHoldTimers()
+                if (dragging) {
+                    dragging = false
+                    inCloseZone = false
+                    alpha = 1f
+                    hintText = null
+                    applyModel()
+                    g.onDragEnd(false)
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+            else -> return super.dispatchTouchEvent(ev)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelHoldTimers()
+        super.onDetachedFromWindow()
+    }
+
+    companion object {
+        private const val HOLD_HINT_MS = 500L
+        private const val HOLD_CLOSE_MS = 1800L
+    }
+}
+
+/** Wraps its children onto new rows, used for the quick-control chips. */
+private class FlowLayout(context: Context, private val gap: Int) : ViewGroup(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val widthMode = MeasureSpec.getMode(widthMeasureSpec)
+        val widthSize = MeasureSpec.getSize(widthMeasureSpec)
+        val maxW = if (widthMode == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE / 2 else widthSize
+        var x = 0
+        var y = 0
+        var rowH = 0
+        var maxRowW = 0
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            child.measure(
+                MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
+            )
+            val cw = child.measuredWidth
+            val ch = child.measuredHeight
+            if (x > 0 && x + cw > maxW) {
+                x = 0
+                y += rowH + gap
+                rowH = 0
+            }
+            x += cw + gap
+            rowH = maxOf(rowH, ch)
+            maxRowW = maxOf(maxRowW, x - gap)
+        }
+        val totalH = if (childCount == 0) 0 else y + rowH
+        setMeasuredDimension(
+            if (widthMode == MeasureSpec.EXACTLY) widthSize else maxRowW,
+            resolveSize(totalH, heightMeasureSpec),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val maxW = r - l
+        var x = 0
+        var y = 0
+        var rowH = 0
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            val cw = child.measuredWidth
+            val ch = child.measuredHeight
+            if (x > 0 && x + cw > maxW) {
+                x = 0
+                y += rowH + gap
+                rowH = 0
+            }
+            child.layout(x, y, x + cw, y + ch)
+            x += cw + gap
+            rowH = maxOf(rowH, ch)
+        }
+    }
+}
+
 /** Oscilloscope trace of the current segments, with an optional playhead. */
 private class WaveView(context: Context) : View(context) {
     private val d = resources.displayMetrics.density
     private var segs: List<WaveSeg> = listOf(WaveSeg(0.04f, 0.04f, 1000))
+    private var level: Float? = null
     private var progress: Float? = null
-    var tint: Int = Blossom
-        set(v) { field = v; paint.color = v; invalidate() }
+    private var tint: Int = 0
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private var cachedPath: Path? = null
+    private var cachedSegs: List<WaveSeg>? = null
+    private var cachedW = -1
+    private var cachedH = -1
+
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2f * d
         strokeCap = Paint.Cap.ROUND
-        color = Blossom
     }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Blossom
-    }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2f * d
-        color = withAlpha(Blossom, 89)
     }
 
-    fun setWave(s: List<WaveSeg>) { segs = s; invalidate() }
-    fun setProgress(p: Float?) { progress = p; invalidate() }
+    fun setData(newSegs: List<WaveSeg>, newLevel: Float?, newProgress: Float?, newTint: Int) {
+        val changed = newSegs !== segs || newLevel != level ||
+            newProgress != progress || newTint != tint
+        if (!changed) return
+        if (newSegs !== segs || newLevel != level) {
+            cachedPath = null
+            cachedSegs = null
+        }
+        segs = newSegs
+        level = newLevel
+        progress = newProgress
+        tint = newTint
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        cachedPath = null
+        cachedSegs = null
+        super.onSizeChanged(w, h, oldw, oldh)
+    }
 
     override fun onDraw(canvas: Canvas) {
+        val color = tint
+        val lvl = level
+        if (lvl != null) {
+            drawLevel(canvas, lvl.coerceIn(0f, 1f), color)
+            return
+        }
+        if (segs.isEmpty()) return
+
+        val stroke = 1.8f * d
         val w = width.toFloat()
         val h = height.toFloat()
-        val pad = paint.strokeWidth * 2f + 2f
+        val pad = stroke * 2f + 2f
         val uw = w - pad * 2
         val uh = h - pad * 2
-        val total = segs.sumOf { it.ms }.coerceAtLeast(1L)
-        var x = pad
-        val path = Path()
-        path.moveTo(pad, pad + uh * (1f - (segs.firstOrNull()?.from ?: 0.04f)))
-        for (s in segs) {
-            path.lineTo(x, pad + uh * (1f - s.from))
-            x += uw * (s.ms.toFloat() / total)
-            path.lineTo(x, pad + uh * (1f - s.to))
+
+        if (cachedPath == null || cachedSegs !== segs || cachedW != width || cachedH != height) {
+            cachedPath = buildTrace(stroke, pad, uw, uh)
+            cachedSegs = segs
+            cachedW = width
+            cachedH = height
         }
-        fill.color = tint
-        line.color = withAlpha(tint, 89)
-        canvas.drawPath(path, paint)
+        strokePaint.color = color
+        strokePaint.strokeWidth = stroke
+        cachedPath?.let { canvas.drawPath(it, strokePaint) }
+
         val p = progress ?: return
         val px = pad + uw * p.coerceIn(0f, 1f)
-        canvas.drawLine(px, pad, px, h - pad, line)
-        canvas.drawCircle(px, pad + uh * (1f - levelAt(segs, p)), paint.strokeWidth * 2.2f, fill)
+        strokePaint.color = withAlpha(color, 89)
+        canvas.drawLine(px, pad, px, h - pad, strokePaint)
+        fillPaint.color = color
+        val ly = pad + uh * (1f - levelAt(segs, p))
+        canvas.drawCircle(px, ly, stroke * 2.2f, fillPaint)
+    }
+
+    private fun drawLevel(canvas: Canvas, lvl: Float, color: Int) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val pad = 3f * d
+        val base = h - pad
+        val y = pad + (base - pad) * (1f - lvl)
+        strokePaint.color = withAlpha(color, 56)
+        strokePaint.strokeWidth = 1f * d
+        canvas.drawLine(pad, base, w - pad, base, strokePaint)
+        fillPaint.color = withAlpha(color, 26)
+        canvas.drawRect(pad, y, w - pad, base, fillPaint)
+        strokePaint.color = color
+        strokePaint.strokeWidth = 2f * d
+        canvas.drawLine(pad, y, w - pad, y, strokePaint)
+    }
+
+    /** Same rounded trace geometry as the Compose [WaveformView] / Room cards. */
+    private fun buildTrace(stroke: Float, pad: Float, uw: Float, uh: Float): Path {
+        val total = segs.sumOf { it.ms }.coerceAtLeast(1L)
+        val pts = ArrayList<PointF>(segs.size + 1)
+        var x = pad
+        var y = pad + uh * (1f - (segs.firstOrNull()?.from ?: 0.04f))
+        pts.add(PointF(x, y))
+        for (s in segs) {
+            pts.add(PointF(x, pad + uh * (1f - s.from)))
+            x += uw * (s.ms.toFloat() / total)
+            y = pad + uh * (1f - s.to)
+            pts.add(PointF(x, y))
+        }
+        val r0 = (stroke * 2.4f).coerceAtMost(uh * 0.3f)
+        val path = Path()
+        path.moveTo(pts.first().x, pts.first().y)
+        for (i in 1 until pts.size - 1) {
+            val p = pts[i]
+            val a = pts[i - 1]
+            val b = pts[i + 1]
+            val dinX = p.x - a.x
+            val dinY = p.y - a.y
+            val doutX = b.x - p.x
+            val doutY = b.y - p.y
+            val dinL = sqrt(dinX * dinX + dinY * dinY)
+            val doutL = sqrt(doutX * doutX + doutY * doutY)
+            val rr = minOf(r0, dinL * 0.5f, doutL * 0.5f)
+            if (dinL < 0.01f || doutL < 0.01f || rr <= 0.5f) {
+                path.lineTo(p.x, p.y)
+            } else {
+                val enterX = p.x - dinX / dinL * rr
+                val enterY = p.y - dinY / dinL * rr
+                val exitX = p.x + doutX / doutL * rr
+                val exitY = p.y + doutY / doutL * rr
+                path.lineTo(enterX, enterY)
+                path.quadTo(p.x, p.y, exitX, exitY)
+            }
+        }
+        path.lineTo(pts.last().x, pts.last().y)
+        return path
     }
 }
 
 /** Round pause/resume button; draws two bars or a play triangle. */
-private class PausePlayButton(context: Context) : View(context) {
+private class PausePlayButton(
+    context: Context,
+    private val palette: FloatingPalette,
+) : View(context) {
     private val d = resources.displayMetrics.density
-    var paused: Boolean = false
-        set(v) { field = v; invalidate() }
-
-    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Panel2
+        color = palette.chip
     }
     private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Paper
+        color = palette.text
+    }
+
+    var paused: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                contentDescription = if (value) "Resume" else "Pause"
+                invalidate()
+            }
+        }
+
+    init {
+        contentDescription = "Pause"
     }
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val r = 10f * d
-        canvas.drawRoundRect(0f, 0f, w, h, r, r, bg)
-        glyph.color = if (paused) Blossom else Paper
-        val cx = w / 2
-        val cy = h / 2
+        val r = 9f * d
+        bgPaint.color = palette.chip
+        canvas.drawRoundRect(0f, 0f, w, h, r, r, bgPaint)
+        glyph.color = if (paused) palette.accent else palette.text
+        val cx = w / 2f
+        val cy = h / 2f
         if (paused) {
-            val s = 6f * d
+            val s = 5.5f * d
             val path = Path()
             path.moveTo(cx - s * 0.6f, cy - s)
             path.lineTo(cx + s, cy)
@@ -302,9 +1067,9 @@ private class PausePlayButton(context: Context) : View(context) {
             path.close()
             canvas.drawPath(path, glyph)
         } else {
-            val bw = 3f * d
-            val bh = 12f * d
-            val gap = 4f * d
+            val bw = 2.8f * d
+            val bh = 11f * d
+            val gap = 3.5f * d
             canvas.drawRoundRect(cx - gap - bw, cy - bh / 2, cx - gap, cy + bh / 2, bw / 2, bw / 2, glyph)
             canvas.drawRoundRect(cx + gap, cy - bh / 2, cx + gap + bw, cy + bh / 2, bw / 2, bw / 2, glyph)
         }

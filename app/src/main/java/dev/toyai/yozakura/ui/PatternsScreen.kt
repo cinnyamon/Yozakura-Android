@@ -93,6 +93,7 @@ fun PatternsScreen(nav: NavHostController, vm: ChatViewModel) {
                     onPlay = { vm.playPattern(p) },
                     onStop = { vm.stopPattern() },
                     onSpeed = { vm.setPatternSpeed(p.id, it) },
+                    onSpeedDone = { vm.restartPatternIfPlaying(p.id) },
                     onDelete = { vm.deletePattern(p.id) },
                 )
             }
@@ -110,6 +111,7 @@ private fun PatternCard(
     onPlay: () -> Unit,
     onStop: () -> Unit,
     onSpeed: (Float) -> Unit,
+    onSpeedDone: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -148,12 +150,22 @@ private fun PatternCard(
                 }
             }
 
-            // meta line: cadence, duration, source
-            val dur = p.durationMs / 1000
+            // meta line: effective cadence and duration at the saved speed
+            val sp = p.speed.coerceAtLeast(0.25f)
+            val dur = p.durationMs / sp / 1000f
             val meta = buildString {
-                append("every ${fmtSec(p.intervalMs / 1000f)}")
+                val lo = fmtSec(p.intervalMs / 1000f / sp)
+                val hi = fmtSec(p.maxIntervalMs / 1000f / sp)
+                append(
+                    if (p.maxIntervalMs > p.intervalMs) "every $lo-$hi"
+                    else "every $lo"
+                )
                 append(" · ")
-                append(if (dur >= 60) "${dur / 60}m ${dur % 60}s" else "${dur}s")
+                append(
+                    if (dur >= 60f) "${(dur / 60f).toInt()}m ${(dur % 60f).toInt()}s"
+                    else fmtSec(dur)
+                )
+                if (sp != 1f) append(" · ${fmtSpeed(sp)}x")
                 if (p.randomOrder) append(" · random")
                 append(" · ")
                 append("${p.steps.size} steps")
@@ -187,7 +199,7 @@ private fun PatternCard(
                         range = 0.25f..4f,
                         accent = if (playing) scheme.onPrimaryContainer else scheme.primary,
                         onChange = onSpeed,
-                        onDone = {},
+                        onDone = onSpeedDone,
                     )
                 }
                 Spacer(Modifier.width(8.dp))

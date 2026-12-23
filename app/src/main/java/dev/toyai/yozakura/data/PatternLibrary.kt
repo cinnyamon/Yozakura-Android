@@ -8,7 +8,7 @@ import kotlinx.serialization.json.Json
 /**
  * A motor pattern the AI created (or the user saved): a list of toy actions
  * cycled at a fixed interval for a fixed total duration, then off.
- * `speed` is the user's time multiplier, 0.5 to 2.0.
+ * `speed` is the user's time multiplier, 0.25 to 4.0.
  */
 @Serializable
 data class SavedPattern(
@@ -23,6 +23,55 @@ data class SavedPattern(
     val favorite: Boolean = false,
     val createdAt: Long = 0,
 )
+
+/**
+ * One concrete step of a pattern run, in the pattern's own (unscaled) time.
+ * Generated once before playback so the toy, the playhead, the playback
+ * screen and the floating card all follow the exact same schedule.
+ */
+data class PatternSlot(val action: String, val startMs: Long, val endMs: Long)
+
+/** The schedule of the pattern that is running right now. */
+data class PatternSchedule(
+    val patternId: String,
+    val durationMs: Long,
+    val slots: List<PatternSlot>,
+)
+
+/**
+ * Turn a pattern definition into real time slots. Fixed patterns cycle their
+ * steps at `intervalMs`; random order picks a step each slot, and
+ * `maxIntervalMs` adds a random wait between steps just like the AI tool
+ * describes. The last slot is clipped to the total duration.
+ */
+fun buildPatternSchedule(
+    steps: List<String>,
+    intervalMs: Long,
+    durationMs: Long,
+    randomOrder: Boolean = false,
+    maxIntervalMs: Long = 0L,
+    seed: Long = 0L,
+): List<PatternSlot> {
+    if (steps.isEmpty()) return emptyList()
+    val interval = intervalMs.coerceAtLeast(1L)
+    val maxInterval = maxIntervalMs.coerceAtLeast(interval)
+    val duration = durationMs.coerceAtLeast(1L)
+    val random = kotlin.random.Random(seed)
+    val out = ArrayList<PatternSlot>()
+    var t = 0L
+    var cycle = 0
+    while (t < duration) {
+        val span = maxInterval - interval
+        val wait = if (span > 0L) interval + random.nextLong(span + 1) else interval
+        val end = minOf(t + wait, duration)
+        val action = if (randomOrder) steps[random.nextInt(steps.size)]
+                     else steps[cycle % steps.size]
+        out.add(PatternSlot(action, t, end))
+        t = end
+        cycle++
+    }
+    return out
+}
 
 /**
  * Pattern storage on the phone. Preferences hold one JSON list; patterns are

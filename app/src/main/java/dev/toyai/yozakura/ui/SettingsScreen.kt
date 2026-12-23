@@ -16,6 +16,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -40,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -120,7 +124,11 @@ fun SettingsScreen(vm: ChatViewModel) {
             DeviceBody(vm)
         }
         "playback" -> CategoryPage("Playback", Lucide.Play, onBack = { page = null }) {
-            PlaybackBody(vm)
+            PlaybackBody(vm, onCustomize = { page = "floating" })
+        }
+        "floating" -> CategoryPage("Floating window", Lucide.Palette,
+                                   onBack = { page = "playback" }) {
+            FloatingWindowBody(vm)
         }
         "appearance" -> CategoryPage("Appearance", Lucide.Palette, onBack = { page = null }) {
             AppearanceBody(vm)
@@ -569,11 +577,57 @@ private fun DeviceBody(vm: ChatViewModel) {
 
 // ----------------------------------------------------------------- playback
 
+/** Compact selectable chip used across the floating-window settings. */
 @Composable
-private fun PlaybackBody(vm: ChatViewModel) {
+private fun SettingChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    dot: Color? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(9.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (selected) scheme.primary.copy(alpha = 0.12f)
+                else scheme.surfaceContainerHigh
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) scheme.primary else scheme.outlineVariant,
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        if (dot != null) {
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dot)
+            )
+            Spacer(Modifier.size(6.dp))
+        }
+        Text(
+            label,
+            color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+            fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PlaybackBody(vm: ChatViewModel, onCustomize: () -> Unit) {
     var bg by remember { mutableStateOf(vm.settings.backgroundKeepAlive) }
     var overlay by remember { mutableStateOf(vm.settings.overlayEnabled) }
     val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
     val needsNotif = Build.VERSION.SDK_INT >= 33 &&
         context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
         android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -590,15 +644,17 @@ private fun PlaybackBody(vm: ChatViewModel) {
         overlay = granted
     }
 
+    LaunchedEffect(Unit) { vm.refreshPatterns() }
+
     Panel("Background playback") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Keep running in background",
-                     color = MaterialTheme.colorScheme.onSurface,
+                     color = scheme.onSurface,
                      fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     "Patterns keep playing when the app is closed.",
-                    color = MaterialTheme.colorScheme.muted,
+                    color = scheme.muted,
                     fontSize = 12.sp, lineHeight = 16.sp,
                 )
             }
@@ -618,14 +674,24 @@ private fun PlaybackBody(vm: ChatViewModel) {
 
     Spacer(Modifier.height(14.dp))
     Panel("Floating control") {
+        FloatingPreview(
+            vm = vm,
+            accent = vm.settings.floatingAccent,
+            size = vm.settings.floatingSize,
+            pausePos = vm.settings.floatingPausePos,
+            showWave = vm.settings.floatingShowWave,
+            buttonKeys = vm.settings.floatingButtons,
+        )
+        Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Show over other apps",
-                     color = MaterialTheme.colorScheme.onSurface,
+                     color = scheme.onSurface,
                      fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "A small pause card with the live waveform appears when you leave the app.",
-                    color = MaterialTheme.colorScheme.muted,
+                    "A small control with the live waveform appears when you leave the app. " +
+                        "Drag it to the bottom edge or hold it to close.",
+                    color = scheme.muted,
                     fontSize = 12.sp, lineHeight = 16.sp,
                 )
             }
@@ -649,6 +715,195 @@ private fun PlaybackBody(vm: ChatViewModel) {
                 },
                 colors = yozakuraSwitchColors(),
             )
+        }
+        if (overlay) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(scheme.surfaceContainerHigh)
+                    .clickable { onCustomize() }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Customize floating window",
+                        color = scheme.onSurface,
+                        fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "Size, accent, pause button, waveform and quick buttons",
+                        color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+                    )
+                }
+                Icon(
+                    Lucide.ChevronRight, contentDescription = null,
+                    tint = scheme.muted, modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FloatingWindowBody(vm: ChatViewModel) {
+    val scheme = MaterialTheme.colorScheme
+    val patterns by vm.patternList.collectAsState()
+    LaunchedEffect(Unit) { vm.refreshPatterns() }
+
+    var accent by remember { mutableStateOf(vm.settings.floatingAccent) }
+    var size by remember { mutableStateOf(vm.settings.floatingSize) }
+    var pausePos by remember { mutableStateOf(vm.settings.floatingPausePos) }
+    var showWave by remember { mutableStateOf(vm.settings.floatingShowWave) }
+    var buttons by remember { mutableStateOf(vm.settings.floatingButtons) }
+
+    fun setAccent(value: String) { accent = value; vm.settings.floatingAccent = value }
+    fun setSize(value: String) { size = value; vm.settings.floatingSize = value }
+    fun setPausePos(value: String) { pausePos = value; vm.settings.floatingPausePos = value }
+    fun setShowWave(value: Boolean) { showWave = value; vm.settings.floatingShowWave = value }
+    fun toggleButton(key: String) {
+        buttons = if (key in buttons) buttons - key else buttons + key
+        vm.settings.floatingButtons = buttons
+    }
+
+    FloatingPreview(
+        vm = vm,
+        accent = accent,
+        size = size,
+        pausePos = pausePos,
+        showWave = showWave,
+        buttonKeys = buttons,
+    )
+
+    Spacer(Modifier.height(14.dp))
+    Panel("Appearance") {
+        Text("Size", color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+             fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf("small" to "Small", "medium" to "Medium", "large" to "Large")
+                .forEach { (key, label) ->
+                    SettingChip(label, size == key, onClick = { setSize(key) })
+                }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Medium is about a third of the screen width.",
+            color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("Accent", color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+             fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                Triple("theme", "Theme", scheme.primary),
+                Triple("blossom", "Blossom", Yozakura.Blossom),
+                Triple("jade", "Jade", Yozakura.Jade),
+                Triple("moon", "Moon", Yozakura.Moon),
+                Triple("lantern", "Lantern", Yozakura.Lantern),
+            ).forEach { (key, label, dot) ->
+                SettingChip(label, accent == key, onClick = { setAccent(key) }, dot = dot)
+            }
+        }
+    }
+
+    Spacer(Modifier.height(14.dp))
+    Panel("Layout") {
+        Text("Pause button", color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+             fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                "top_start" to "Top left",
+                "top_end" to "Top right",
+                "bottom_start" to "Bottom left",
+                "bottom_end" to "Bottom right",
+            ).forEach { (key, label) ->
+                SettingChip(label, pausePos == key, onClick = { setPausePos(key) })
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Show waveform",
+                    color = scheme.onSurface,
+                    fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Same visual as the Room cards, with the live playhead.",
+                    color = scheme.muted, fontSize = 12.sp, lineHeight = 16.sp,
+                )
+            }
+            Spacer(Modifier.size(10.dp))
+            Switch(
+                checked = showWave,
+                onCheckedChange = { setShowWave(it) },
+                colors = yozakuraSwitchColors(),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Drag the card to the bottom edge, or hold it for a moment, to close it.",
+            color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+        )
+    }
+
+    Spacer(Modifier.height(14.dp))
+    Panel("Quick buttons") {
+        Text(
+            "Extra controls shown under the waveform. Tap one in the floating window to run it.",
+            color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("Built-in", color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+             fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                "speed1" to "Speed 1", "speed2" to "Speed 2", "speed3" to "Speed 3",
+                "pattern4" to "P4", "pattern5" to "P5", "pattern6" to "P6",
+                "pattern7" to "P7", "pattern8" to "P8", "pattern9" to "P9",
+            ).forEach { (key, label) ->
+                SettingChip(label, key in buttons, onClick = { toggleButton(key) })
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Custom patterns", color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+             fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        if (patterns.isEmpty()) {
+            Text(
+                "No saved patterns yet. Ask a companion to build one.",
+                color = scheme.muted, fontSize = 12.sp, lineHeight = 16.sp,
+            )
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                patterns.forEach { p ->
+                    val key = "p:${p.id}"
+                    val label = if (p.name.length > 24) p.name.take(23) + "…" else p.name
+                    SettingChip(label, key in buttons, onClick = { toggleButton(key) })
+                }
+            }
         }
     }
 }

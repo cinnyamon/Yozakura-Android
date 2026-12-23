@@ -11,14 +11,18 @@ import dev.toyai.yozakura.data.DirectEngine
 import dev.toyai.yozakura.data.LocalChatStore
 import dev.toyai.yozakura.data.Message
 import dev.toyai.yozakura.data.PatternLibrary
+import dev.toyai.yozakura.data.PatternSchedule
 import dev.toyai.yozakura.data.SavedPattern
 import dev.toyai.yozakura.data.ToyBle
+import dev.toyai.yozakura.data.buildPatternSchedule
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -519,10 +523,14 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     /** Id of the pattern currently playing, null when idle. */
     val playingPatternId = MutableStateFlow<String?>(null)
 
+    /** Exact schedule of the pattern that is running right now. */
+    val patternSchedule = MutableStateFlow<PatternSchedule?>(null)
+
     /** Playback position 0..1 of the running pattern, for the scrubber. */
     val patternHead = MutableStateFlow(0f)
 
     private var patternJob: Job? = null
+    private var patternRun = 0L
 
     fun refreshPatterns() {
         patternList.value = patterns.all()
@@ -575,42 +583,81 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Play a saved pattern on the phone's own Bluetooth: cycle steps at the
-     * saved interval scaled by the speed multiplier, then stop.
-     * `fromFrac` seeks into the timeline, `loop` restarts at the end instead
-     * of stopping, `speed` scales every interval (0.25 to 4).
+     * Play a saved pattern on the phone's own Bluetooth. One concrete schedule
+     * is built first (random order, variable waits and the exact total are all
+     * fixed there), then shared with playback and the UI so the waveform, the
+     * playhead and the toy agree. `fromFrac` seeks, `loop` repeats, and
+     * `speed` scales every wait (0.25 to 4).
      */
     fun playPattern(p: SavedPattern, fromFrac: Float = 0f, loop: Boolean = false,
-                    speed: Float = 1f) {
-        patternJob?.cancel()
+                    speed: Float = p.speed) {
         val sp = speed.coerceIn(0.25f, 4f)
+        val token = ++patternRun
+        val schedule = buildPatternSchedule(
+            p.steps, p.intervalMs, p.durationMs, p.randomOrder, p.maxIntervalMs,
+            seed = if (p.randomOrder || p.maxIntervalMs > p.intervalMs) System.nanoTime() else 0L,
+        )
+        patternJob?.cancel()
         playingPatternId.value = p.id
+        patternSchedule.value = PatternSchedule(p.id, p.durationMs, schedule)
+        patternHead.value = fromFrac.coerceIn(0f, 1f)
         paused.value = false
         heldAction = null
         patternJob = viewModelScope.launch {
-            val seq = if (p.randomOrder) p.steps.shuffled() else p.steps
-            val effInterval = (p.intervalMs / sp).toLong().coerceAtLeast(50L)
-            val totalMs = (p.durationMs / sp).toLong().coerceAtLeast(effInterval)
-            var elapsed = (fromFrac.coerceIn(0f, 1f) * totalMs).toLong()
-            while (isActive) {
-                // While paused, hold the timeline without advancing or firing.
-                if (paused.value) { delay(120); continue }
-                if (elapsed >= totalMs) {
-                    if (loop) elapsed = 0 else break
+            val duration = p.durationMs.coerceAtLeast(1L)
+            var posMs = (fromFrac.coerceIn(0f, 1f) * duration).toLong()
+            var index = if (schedule.isEmpty()) 0
+                        else schedule.indexOfLast { it.startMs <= posMs }.coerceAtLeast(0)
+            var currentAction: String? = null
+            try {
+                while (isActive) {
+                    if (schedule.isEmpty()) break
+                    if (posMs >= duration) {
+                        if (loop) {
+                            posMs = 0L
+                            index = 0
+                            currentAction = null
+                        } else break
+                    }
+                    if (index !in schedule.indices) index = 0
+                    val slot = schedule[index]
+                    if (posMs < slot.startMs) posMs = slot.startMs
+                    if (posMs >= slot.endMs) { index++; continue }
+
+                    if (paused.value) {
+                        if (currentAction != null) {
+                            currentAction = null
+                            dispatchMotor("off")
+                        }
+                        delay(60L)
+                        continue
+                    }
+
+                    if (currentAction != slot.action) {
+                        currentAction = slot.action
+                        runningAction.value = slot.action
+                        dispatchMotor(slot.action)
+                    }
+                    patternHead.value = posMs.toFloat() / duration
+                    val tickBase = minOf(50L, slot.endMs - posMs)
+                    delay((tickBase / sp).toLong().coerceAtLeast(1L))
+                    if (paused.value) continue
+                    posMs += tickBase
+                    patternHead.value = posMs.toFloat() / duration
+                    if (posMs >= slot.endMs) {
+                        index++
+                        currentAction = null
+                    }
                 }
-                val idx = (elapsed / effInterval).toInt() % seq.size
-                runningAction.value = seq[idx]
-                dispatchMotor(seq[idx])
-                patternHead.value = elapsed.toFloat() / totalMs
-                delay(effInterval)
-                elapsed += effInterval
-            }
-            if (playingPatternId.value == p.id) {
-                playingPatternId.value = null
-                patternHead.value = 0f
-                runningAction.value = null
-                paused.value = false
-                dispatchMotor("off")
+            } finally {
+                if (patternRun == token && playingPatternId.value == p.id) {
+                    playingPatternId.value = null
+                    patternSchedule.value = null
+                    patternHead.value = 0f
+                    runningAction.value = null
+                    paused.value = false
+                    withContext(NonCancellable) { dispatchMotor("off") }
+                }
             }
         }
     }
@@ -620,7 +667,8 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
     /**
      * Pause or resume whatever is running. A playing pattern freezes its
-     * timeline; a lone speed/action is held (motor off) and re-fired on resume.
+     * timeline and lets the pattern loop turn the motor off; a lone speed or
+     * action is held (motor off) and re-fired on resume.
      */
     fun togglePause() {
         if (paused.value) {
@@ -631,19 +679,60 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                 viewModelScope.launch { dispatchMotor(held) }
             }
         } else {
-            if (playingPatternId.value == null) heldAction = runningAction.value
             paused.value = true
-            viewModelScope.launch { dispatchMotor("off") }
+            if (playingPatternId.value == null) {
+                heldAction = runningAction.value
+                viewModelScope.launch { dispatchMotor("off") }
+            }
         }
     }
 
+    /** Cancel a running pattern without sending "off", for a replacement action. */
+    private fun cancelPatternForReplace() {
+        patternRun++
+        patternJob?.cancel()
+        patternJob = null
+        playingPatternId.value = null
+        patternSchedule.value = null
+        patternHead.value = 0f
+    }
+
+    /** Tap one of the floating card's built-in quick controls. */
+    fun toggleQuickAction(action: String) {
+        val hadPattern = playingPatternId.value != null
+        if (hadPattern) cancelPatternForReplace()
+        paused.value = false
+        heldAction = null
+        if (!hadPattern && runningAction.value == action) {
+            runningAction.value = null
+            motorAction("off")
+        } else {
+            motorAction(action)
+        }
+    }
+
+    /** Tap one of the floating card's custom-pattern buttons. */
+    fun toggleFloatingPattern(p: SavedPattern) {
+        if (playingPatternId.value == p.id) stopPattern() else playPattern(p)
+    }
+
+    /** Restart a playing pattern from its current position after a speed edit. */
+    fun restartPatternIfPlaying(id: String) {
+        if (playingPatternId.value != id) return
+        val p = patterns.all().firstOrNull { it.id == id } ?: return
+        playPattern(p, fromFrac = patternHead.value, loop = false, speed = p.speed)
+    }
+
     fun stopPattern() {
+        patternRun++
         patternJob?.cancel()
         patternJob = null
         paused.value = false
         heldAction = null
         if (playingPatternId.value != null) {
             playingPatternId.value = null
+            patternSchedule.value = null
+            patternHead.value = 0f
             runningAction.value = null
             viewModelScope.launch { dispatchMotor("off") }
         }

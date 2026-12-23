@@ -292,15 +292,21 @@ private fun ToolBubble(msg: Message) {
     val durationMs = (args?.get("duration_seconds")?.jsonPrimitive?.content
         ?.toFloatOrNull() ?: 0f) * 1000f
     val randomOrder = args?.get("random_order")?.jsonPrimitive?.content == "true"
+    val maxIntervalMs = (args?.get("max_interval_seconds")?.jsonPrimitive?.content
+        ?.toFloatOrNull() ?: 0f) * 1000f
 
     val segs = remember(msg.args) {
         if (isPattern && steps.isNotEmpty()) {
-            timelineFor(steps, intervalMs.toLong(),
-                        durationMs.toLong().coerceAtLeast(intervalMs.toLong()))
+            timelineFor(
+                steps, intervalMs.toLong(),
+                durationMs.toLong().coerceAtLeast(intervalMs.toLong()),
+                randomOrder, maxIntervalMs.toLong(),
+                seed = (msg.args ?: "").hashCode().toLong(),
+            )
         } else {
             val action = args?.get("action")?.jsonPrimitive?.content
                 ?: msg.commands.firstOrNull()?.substringAfterLast(' ')
-            waveFor(action ?: "off")
+            actionWave(action ?: "off", compact = true)
         }
     }
     var details by remember(msg.args) { mutableStateOf(false) }
@@ -412,10 +418,11 @@ private fun MiniStepChip(action: String) {
             else -> action
         }
         Text(label, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-             fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
+             fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+             maxLines = 1, softWrap = false)
         Spacer(Modifier.width(5.dp))
-        WaveIcon(action, modifier = Modifier.width(24.dp).height(10.dp),
-                 tint = MaterialTheme.colorScheme.secondary)
+        ActionViz(action, modifier = Modifier.width(24.dp).height(10.dp),
+                  tint = MaterialTheme.colorScheme.secondary)
     }
 }
 

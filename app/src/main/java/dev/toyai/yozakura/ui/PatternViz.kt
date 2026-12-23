@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.toyai.yozakura.data.PatternSlot
+import dev.toyai.yozakura.data.buildPatternSchedule
 
 /**
  * Oscilloscope-style shapes for every motor action, so each speed or pattern
@@ -50,14 +52,55 @@ private fun lovespouseWave(action: String, compact: Boolean): List<WaveSeg>? {
 }
 
 /**
+ * Smooth analog wave for a constant speed: taller and denser as the speed
+ * rises. This is the visual every speed card uses, so the Room, the call
+ * controls, chat bubbles, playback traces and the floating window all agree.
+ */
+fun speedWave(action: String, samples: Int = 64): List<WaveSeg> {
+    val amp = when (action) {
+        "speed3" -> 0.45f
+        "speed2" -> 0.32f
+        else -> 0.2f
+    }
+    val cycles = when (action) {
+        "speed3" -> 4f
+        "speed2" -> 3f
+        else -> 2f
+    }
+    val n = samples.coerceAtLeast(8)
+    return (0 until n).map { i ->
+        val a = 0.5f + amp * kotlin.math.sin(2.0 * Math.PI * cycles * i / n).toFloat()
+        val b = 0.5f + amp * kotlin.math.sin(2.0 * Math.PI * cycles * (i + 1) / n).toFloat()
+        WaveSeg(a, b, 10)
+    }
+}
+
+/**
+ * The one canonical visual for an action: speeds use the smooth [speedWave],
+ * everything else uses the built-in pattern shape. `compact` drops detail so
+ * the shape still reads at icon size (a few cycles instead of dozens).
+ */
+fun actionWave(action: String, compact: Boolean = true): List<WaveSeg> =
+    if (action.startsWith("speed")) speedWave(action)
+    else waveFor(action, compact)
+
+/** LoveSpouse vibration levels read as a level meter, not a waveform. */
+fun actionLevel(action: String): Float? {
+    if (action.length != 2 || action[0] != 'v') return null
+    val n = action[1].digitToIntOrNull() ?: return null
+    return (n / 9f).coerceIn(0.05f, 1f)
+}
+
+/**
  * The shape of one action. `compact` drops detail so the shape still reads at
- * icon size (a few cycles instead of dozens).
+ * icon size (a few cycles instead of dozens). Speeds go through [actionWave]
+ * so they keep their sine shape everywhere.
  */
 fun waveFor(action: String, compact: Boolean = false): List<WaveSeg> =
     lovespouseWave(action, compact) ?: when (action) {
-    "speed1" -> listOf(sq(0.35f, 1000))
-    "speed2" -> listOf(sq(0.65f, 1000))
-    "speed3" -> listOf(sq(1f, 1000))
+    "speed1" -> speedWave("speed1")
+    "speed2" -> speedWave("speed2")
+    "speed3" -> speedWave("speed3")
     "off" -> listOf(sq(0.04f, 1000))
 
     // 5 extremely quick bursts, then medium pulses at ~1s intervals.
@@ -109,17 +152,6 @@ fun waveFor(action: String, compact: Boolean = false): List<WaveSeg> =
 }
 
 /**
- * Stretch one action's shape so it fills exactly `ms`, used when several steps
- * are drawn as one timeline.
- */
-private fun waveForScaled(action: String, ms: Long, compact: Boolean): List<WaveSeg> {
-    val shape = waveFor(action, compact)
-    val total = shape.sumOf { it.ms }.coerceAtLeast(1)
-    val scale = ms.toFloat() / total
-    return shape.map { it.copy(ms = (it.ms * scale).toLong().coerceAtLeast(1L)) }
-}
-
-/**
  * The average level (0..1) of one action's compact shape, used when a pattern
  * is too dense to draw per step and each cycle collapses to a single bar.
  */
@@ -130,41 +162,104 @@ fun avgLevel(action: String): Float {
 }
 
 /**
- * The whole timeline of a saved pattern, always spanning the full duration so
- * the playhead on the playback screen lines up with what is actually playing.
- * Three modes keep it readable:
- *  - detailed: every cycle drawn at compact fidelity, when it fits the budget;
- *  - stretched: full cycles, horizontally stretched to fill the duration;
- *  - envelope: one bar per time chunk at the average level of that chunk's step.
+ * The whole timeline of a pattern built from its definition. Random order and
+ * random intervals use the schedule's seed so the preview stays stable; the
+ * real playback exposes the exact schedule it is running.
  */
-fun timelineFor(steps: List<String>, intervalMs: Long, durationMs: Long): List<WaveSeg> {
-    if (steps.isEmpty()) return listOf(sq(0.04f, 1000))
-    val cycle = steps.flatMap { waveForScaled(it, intervalMs, true) }
-    val cycleMs = (intervalMs * steps.size).coerceAtLeast(1L)
-    val cycles = (durationMs / cycleMs).toInt().coerceAtLeast(1)
-    val budget = 30
-    return when {
-        cycle.size * cycles <= budget ->
-            List(cycles) { cycle }.flatten()
-        cycle.size <= budget -> {
-            // Show whole cycles, stretched so the drawing spans the duration.
-            val shown = minOf(cycles, maxOf(1, budget / cycle.size))
-            val chunkMs = durationMs / shown
-            val scale = chunkMs.toFloat() / cycleMs
-            List(shown) { cycle.map { it.copy(ms = (it.ms * scale).toLong().coerceAtLeast(1L)) } }
-                .flatten()
-        }
-        else -> {
-            // Too many steps per cycle: one envelope bar per time chunk.
-            val chunks = budget
-            val chunkMs = (durationMs / chunks).coerceAtLeast(1L)
-            List(chunks) { i ->
-                val mid = i * chunkMs + chunkMs / 2
-                val step = steps[(mid / intervalMs).toInt() % steps.size]
-                listOf(sq(avgLevel(step), chunkMs))
-            }.flatten()
+fun timelineFor(
+    steps: List<String>,
+    intervalMs: Long,
+    durationMs: Long,
+    randomOrder: Boolean = false,
+    maxIntervalMs: Long = 0L,
+    seed: Long = 0L,
+): List<WaveSeg> {
+    val duration = durationMs.coerceAtLeast(1L)
+    val schedule = buildPatternSchedule(
+        steps, intervalMs, duration, randomOrder, maxIntervalMs, seed,
+    )
+    return timelineFor(schedule, duration)
+}
+
+/**
+ * Draw a concrete schedule. Every slot is stretched across its real time span
+ * using the same visual as the Room cards; very long patterns collapse to one
+ * bar per slot (or time bin) while still spanning the exact duration, so the
+ * playhead lines up with what the toy is actually doing.
+ */
+fun timelineFor(schedule: List<PatternSlot>, durationMs: Long): List<WaveSeg> {
+    val duration = durationMs.coerceAtLeast(1L)
+    val slots = schedule.filter { it.endMs > it.startMs }
+    if (slots.isEmpty()) return listOf(sq(0.04f, duration))
+
+    fun shapeFor(slot: PatternSlot): List<WaveSeg> {
+        val len = (slot.endMs - slot.startMs).coerceAtLeast(1L)
+        val raw = if (slot.action.startsWith("speed")) speedWave(slot.action, samples = 32)
+                  else actionWave(slot.action, compact = true)
+        return rescale(raw, len)
+    }
+
+    val shapes = ArrayList<List<WaveSeg>>(slots.size)
+    var segCount = 0L
+    var fits = true
+    for (slot in slots) {
+        val shape = shapeFor(slot)
+        shapes.add(shape)
+        segCount += shape.size
+        if (segCount > TIMELINE_SEG_BUDGET) { fits = false; break }
+    }
+    if (fits) {
+        val out = ArrayList<WaveSeg>(segCount.toInt())
+        shapes.forEach { out.addAll(it) }
+        return out
+    }
+
+    // Long pattern: one bar per slot if the slot count still fits the budget,
+    // otherwise one bar per uniform time bin across the full duration.
+    if (slots.size <= TIMELINE_SEG_BUDGET) {
+        return slots.map { slot ->
+            val level = stepLevel(slot.action)
+            WaveSeg(level, level, (slot.endMs - slot.startMs).coerceAtLeast(1L))
         }
     }
+    val bins = 180
+    val out = ArrayList<WaveSeg>(bins)
+    var cursor = 0
+    for (b in 0 until bins) {
+        val t0 = duration * b / bins
+        val t1 = duration * (b + 1) / bins
+        val mid = t0 + (t1 - t0) / 2
+        while (cursor < slots.lastIndex && slots[cursor].endMs <= mid) cursor++
+        val level = stepLevel(slots[cursor].action)
+        out.add(WaveSeg(level, level, (t1 - t0).coerceAtLeast(1L)))
+    }
+    return out
+}
+
+private const val TIMELINE_SEG_BUDGET = 720L
+
+/** Rescale a shape so its segment durations sum to exactly [targetMs]. */
+private fun rescale(segs: List<WaveSeg>, targetMs: Long): List<WaveSeg> {
+    if (segs.isEmpty()) return emptyList()
+    val target = targetMs.coerceAtLeast(1L)
+    val total = segs.sumOf { it.ms }.coerceAtLeast(1L)
+    val out = ArrayList<WaveSeg>(segs.size)
+    var used = 0L
+    segs.forEachIndexed { i, s ->
+        val ms = if (i == segs.lastIndex) (target - used).coerceAtLeast(1L)
+                 else (s.ms * target / total).coerceAtLeast(1L)
+        out.add(s.copy(ms = ms))
+        if (i != segs.lastIndex) used += ms
+    }
+    return out
+}
+
+/** A single height that tells a step apart in a long-pattern overview. */
+private fun stepLevel(action: String): Float = when (action) {
+    "speed3" -> 0.95f
+    "speed2" -> 0.82f
+    "speed1" -> 0.7f
+    else -> avgLevel(action).coerceAtLeast(0.08f)
 }
 
 /** Level (0..1) at a fraction of the timeline, for the playhead dot. */
@@ -244,8 +339,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.trace(
 /** Small oscilloscope icon, e.g. under a pattern button label. */
 @Composable
 fun WaveIcon(action: String, modifier: Modifier = Modifier, tint: Color = Yozakura.Moon) {
-    val segs = remember(action) { waveFor(action, compact = true) }
+    val segs = remember(action) { actionWave(action, compact = true) }
     Canvas(modifier = modifier) { trace(segs, tint, null, 1.6.dp.toPx()) }
+}
+
+/** The canonical small visual for an action: level meter for vibration
+ *  modes, otherwise its waveform. Used by every card that names an action. */
+@Composable
+fun ActionViz(action: String, modifier: Modifier = Modifier, tint: Color = Yozakura.Moon) {
+    val level = actionLevel(action)
+    if (level != null) SpeedViz(level = level, color = tint, modifier = modifier)
+    else WaveIcon(action, modifier = modifier, tint = tint)
 }
 
 /** Large animated waveform for the playback screen. */

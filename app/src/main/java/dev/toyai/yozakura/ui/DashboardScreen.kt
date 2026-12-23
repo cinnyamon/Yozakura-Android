@@ -455,30 +455,6 @@ internal fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
 }
 
 /**
- * A drawn signal for a constant speed: a smooth analog wave, taller and denser
- * as the speed rises. Square pulses would read as pattern P9, so the speeds
- * stay in the sine family no pattern uses.
- */
-internal fun speedWave(action: String): List<WaveSeg> {
-    val amp = when (action) {
-        "speed3" -> 0.45f
-        "speed2" -> 0.32f
-        else -> 0.2f
-    }
-    val cycles = when (action) {
-        "speed3" -> 4f
-        "speed2" -> 3f
-        else -> 2f
-    }
-    val n = 64
-    return (0 until n).map { i ->
-        val a = 0.5f + amp * kotlin.math.sin(2.0 * Math.PI * cycles * i / n).toFloat()
-        val b = 0.5f + amp * kotlin.math.sin(2.0 * Math.PI * cycles * (i + 1) / n).toFloat()
-        WaveSeg(a, b, 10)
-    }
-}
-
-/**
  * Level meter for constant-level actions (a speed, a vibration mode): a faint
  * baseline, a soft fill under the level line and the crisp line itself. A flat
  * waveform on its own reads as a misaligned dash, so every cell gets the same

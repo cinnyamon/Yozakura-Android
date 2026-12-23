@@ -56,6 +56,7 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
     val list by vm.patternList.collectAsState()
     val playingId by vm.playingPatternId.collectAsState()
     val head by vm.patternHead.collectAsState()
+    val activeSchedule by vm.patternSchedule.collectAsState()
 
     LaunchedEffect(Unit) { vm.refreshPatterns() }
 
@@ -80,10 +81,20 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
     var startFrac by remember { mutableStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     var loop by remember { mutableStateOf(false) }
-    var speed by remember { mutableStateOf(p.speed) }
-    val segs = remember(p.id) {
-        timelineFor(p.steps, p.intervalMs, p.durationMs)
+    var speed by remember(p.id) { mutableStateOf(p.speed) }
+    // While idle, show a stable preview schedule; while playing, follow the
+    // exact schedule the toy is running (including random picks and waits).
+    val previewSlots = remember(
+        p.id, p.steps, p.intervalMs, p.durationMs, p.randomOrder, p.maxIntervalMs,
+    ) {
+        dev.toyai.yozakura.data.buildPatternSchedule(
+            p.steps, p.intervalMs, p.durationMs, p.randomOrder, p.maxIntervalMs,
+            seed = p.id.hashCode().toLong(),
+        )
     }
+    val schedule = activeSchedule?.takeIf { playing && it.patternId == p.id }?.slots
+        ?: previewSlots
+    val segs = remember(schedule, p.durationMs) { timelineFor(schedule, p.durationMs) }
     val scheme = MaterialTheme.colorScheme
 
     Column(
@@ -108,8 +119,12 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
                     style = MaterialTheme.typography.titleLarge,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
+                val sp = speed.coerceAtLeast(0.25f)
+                val lo = fmtDur(p.intervalMs / 1000f / sp)
+                val hi = fmtDur(p.maxIntervalMs / 1000f / sp)
                 Text(
-                    "every ${fmtDur(p.intervalMs / 1000f)} · ${fmtDur(p.durationMs / 1000f)}" +
+                    (if (p.maxIntervalMs > p.intervalMs) "every $lo-$hi" else "every $lo") +
+                        " · ${fmtDur(p.durationMs / 1000f / sp)}" +
                         if (p.randomOrder) " · random order" else "",
                     color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
                 )
@@ -296,8 +311,8 @@ private fun StepTile(action: String) {
             fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.width(7.dp))
-        WaveIcon(action, modifier = Modifier.width(30.dp).height(12.dp),
-                 tint = scheme.secondary)
+        ActionViz(action, modifier = Modifier.width(30.dp).height(12.dp),
+                  tint = scheme.secondary)
     }
 }
 

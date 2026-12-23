@@ -70,6 +70,32 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("overlay_enabled", false)
         set(value) = prefs.edit().putBoolean("overlay_enabled", value).apply()
 
+    // ------------------------------------------------------ floating window
+    /** Accent for the floating card: "theme", "blossom", "jade", "moon" or "lantern". */
+    var floatingAccent: String
+        get() = prefs.getString("floating_accent", "theme") ?: "theme"
+        set(value) = prefs.edit().putString("floating_accent", value).apply()
+
+    /** Card width: "small" (1/4), "medium" (1/3) or "large" (2/5). */
+    var floatingSize: String
+        get() = prefs.getString("floating_size", "medium") ?: "medium"
+        set(value) = prefs.edit().putString("floating_size", value).apply()
+
+    /** Pause button position: "top_start", "top_end", "bottom_start" or "bottom_end". */
+    var floatingPausePos: String
+        get() = prefs.getString("floating_pause_pos", "top_end") ?: "top_end"
+        set(value) = prefs.edit().putString("floating_pause_pos", value).apply()
+
+    /** Draw the live waveform/playhead inside the floating card. */
+    var floatingShowWave: Boolean
+        get() = prefs.getBoolean("floating_show_wave", true)
+        set(value) = prefs.edit().putBoolean("floating_show_wave", value).apply()
+
+    /** Quick action keys shown in the floating card (built-ins and "p:<id>"). */
+    var floatingButtons: Set<String>
+        get() = prefs.getStringSet("floating_buttons", emptySet())?.toSet() ?: emptySet()
+        set(value) = prefs.edit().putStringSet("floating_buttons", value).apply()
+
     var dynamicColors: Boolean
         get() = prefs.getBoolean("dynamic_colors", false)
         set(value) = prefs.edit().putBoolean("dynamic_colors", value).apply()
