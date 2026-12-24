@@ -105,7 +105,7 @@ class AppSettings(context: Context) {
         get() = prefs.getString("device_id", "classic") ?: "classic"
         set(value) = prefs.edit().putString("device_id", value).apply()
 
-    /** LoveSpouse prefix targeting: -1 cycles all families, 0..4 pin one. */
+    /** LoveSpouse prefix targeting: -1 cycles all families, 0..6 pin one. */
     var lovespousePrefix: Int
         get() = prefs.getInt("lovespouse_prefix", -1)
         set(value) = prefs.edit().putInt("lovespouse_prefix", value).apply()

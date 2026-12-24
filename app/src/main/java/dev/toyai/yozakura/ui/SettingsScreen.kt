@@ -516,7 +516,7 @@ private fun BluetoothRow(onBtTick: () -> Unit) {
 private fun DeviceBody(vm: ChatViewModel) {
     val deviceId by vm.deviceId.collectAsState()
     val prefix by vm.lovespousePrefix.collectAsState()
-    val familyNames = listOf("wbMSE", "wb#C", "wb8a5E", "wb96e5", "wbeb67")
+    val familyNames = listOf("wbMSE", "wb#C", "wb8a5E", "wb96e5", "wbeb67", "wbK96e", "wbspy")
 
     Panel("Toy family") {
         dev.toyai.yozakura.data.Devices.ALL.forEach { profile ->

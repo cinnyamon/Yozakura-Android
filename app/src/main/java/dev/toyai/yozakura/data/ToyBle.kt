@@ -37,6 +37,7 @@ object ToyBle {
     /**
      * LoveSpouse device prefixes. Index -1 in [lovespousePrefix] cycles
      * through all of them so an unknown device family still hears the command.
+     * New families are appended so saved index choices keep meaning the same.
      */
     private val LS_PREFIXES = listOf(
         hex("77624d5345"), // wbMSE
@@ -44,12 +45,14 @@ object ToyBle {
         hex("776238a545"), // wb8a5E
         hex("776296e533"), // wb96e5
         hex("7762eb67c5"), // wbeb67
+        hex("77624b9665"), // wbK96e
+        hex("7762737079"), // wbspy
     )
     private val LS_SERVICE = android.os.ParcelUuid(
         java.util.UUID.fromString("0000ae8f-0000-1000-8000-00805f9b34fb"),
     )
 
-    /** -1 cycles every known prefix; 0..4 targets one family. */
+    /** -1 cycles every known prefix; 0..6 targets one family. */
     var lovespousePrefix: Int = -1
 
     /** Same command bytes as /usr/local/bin/toyctl on the PC. */
@@ -108,6 +111,9 @@ object ToyBle {
     private val scope = kotlinx.coroutines.MainScope()
     private const val PULSE_MS = 260L
 
+    /** Dwell per prefix while cycling families in one LoveSpouse dispatch. */
+    private const val LS_DWELL_MS = 300L
+
     /**
      * Broadcast [action] to the toy. Returns true when at least one advertise
      * started successfully; false means BLE is unavailable (no adapter, BT off,
@@ -132,35 +138,55 @@ object ToyBle {
 
     /**
      * The LoveSpouse packet: the command byte wrapped in the RF-style
-     * encoder, addressed under one of the known device prefixes. When the
-     * prefix is unset the app cycles through all families until one responds.
+     * encoder, addressed under the device's 5-byte broadcast prefix (prefix
+     * only; the encoder already emits the full 11-byte frame). When the
+     * prefix is unset the app cycles every known family inside this one
+     * dispatch, so the device hears the command whatever its prefix, instead
+     * of one random family per command (which made patterns land on the
+     * wrong prefix).
      */
-    private var lsRotate = 0
-    private val LS_ADDRESS = hex("112233445566")
-
     private suspend fun sendLovespouse(context: Context, commandByte: Int): Boolean {
-        val prefixes = LS_PREFIXES
-        val prefix = if (lovespousePrefix in prefixes.indices) {
-            listOf(prefixes[lovespousePrefix])
+        val prefixes = if (lovespousePrefix in LS_PREFIXES.indices) {
+            listOf(LS_PREFIXES[lovespousePrefix])
         } else {
-            // Cycle: try every family, newest attempt first.
-            val i = lsRotate++ % prefixes.size
-            listOf(prefixes[i])
+            LS_PREFIXES
         }
         var ok = false
-        for (p in prefix) {
-            val payload = LoveSpouseEncoder.encode(p + LS_ADDRESS, commandByte)
+        for (p in prefixes) {
+            val payload = LoveSpouseEncoder.encode(p, commandByte)
             val data = AdvertiseData.Builder()
                 .addManufacturerData(COMPANY_ID, payload)
                 .addServiceUuid(LS_SERVICE)
                 .setIncludeDeviceName(false)
+                .setIncludeTxPowerLevel(false)
                 .build()
-            if (advertise(context, data)) ok = true
+            if (advertiseLs(context, data)) ok = true
         }
         return ok
     }
 
-    /** Shared advertise-once machinery for both packet shapes. */
+    /**
+     * LoveSpouse advertiser settings, matching the reference implementations
+     * (official BeaconManager, lovespouse-controller): connectable, high tx
+     * power, no timeout (we stop it ourselves). The mode stays LOW_LATENCY on
+     * purpose: it is the only shape verified to put packets on air within a
+     * short dwell on real hardware, while BALANCED's first packet can arrive
+     * later than the dwell window.
+     */
+    private suspend fun advertiseLs(context: Context, data: AdvertiseData): Boolean {
+        val adapter = adapter(context) ?: return false
+        if (!adapter.isEnabled) return false
+        val advertiser = adapter.bluetoothLeAdvertiser ?: return false
+        val settings = AdvertiseSettings.Builder()
+            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+            .setConnectable(true)
+            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+            .setTimeout(0) // we stop it ourselves after the dwell
+            .build()
+        return pulse(advertiser, settings, data, LS_DWELL_MS)
+    }
+
+    /** Advertise-once machinery for the verified classic packet shape. */
     private suspend fun advertise(context: Context, data: AdvertiseData): Boolean {
         val adapter = adapter(context) ?: return false
         if (!adapter.isEnabled) return false
@@ -171,7 +197,7 @@ object ToyBle {
             .setTimeout(0) // we stop it ourselves after the pulse
             .build()
         repeat(REPEATS) {
-            if (!pulse(advertiser, settings, data)) return false
+            if (!pulse(advertiser, settings, data, PULSE_MS)) return false
         }
         return true
     }
@@ -185,13 +211,14 @@ object ToyBle {
         advertiser: android.bluetooth.le.BluetoothLeAdvertiser,
         settings: AdvertiseSettings,
         data: AdvertiseData,
+        dwellMs: Long,
     ): Boolean = suspendCancellableCoroutine { cont ->
         lateinit var callback: AdvertiseCallback
         callback = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
                 if (cont.isActive) cont.resume(true)
                 scope.launch {
-                    kotlinx.coroutines.delay(PULSE_MS)
+                    kotlinx.coroutines.delay(dwellMs)
                     runCatching { advertiser.stopAdvertising(callback) }
                 }
             }
