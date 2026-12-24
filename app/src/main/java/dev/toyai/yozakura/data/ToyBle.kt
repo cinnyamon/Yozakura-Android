@@ -31,6 +31,12 @@ object ToyBle {
 
     private const val COMPANY_ID = 0x00FF
 
+    /** Channel key for this phone's own selected device. */
+    const val CHANNEL_LOCAL = "local"
+
+    /** Channel key for commands a friend sent us to run on our toy. */
+    const val CHANNEL_FRIEND = "friend"
+
     /** OEM identity prefix inside the manufacturer payload. */
     private val ID = hex("6db643ce97fe427c")
 
@@ -47,6 +53,12 @@ object ToyBle {
         hex("7762eb67c5"), // wbeb67
         hex("77624b9665"), // wbK96e
         hex("7762737079"), // wbspy
+    )
+
+    /** Same list as hex strings, for pinning by catalog prefix. */
+    private val LS_PREFIX_HEX = listOf(
+        "77624d5345", "7762162343", "776238a545",
+        "776296e533", "7762eb67c5", "77624b9665", "7762737079",
     )
     private val LS_SERVICE = android.os.ParcelUuid(
         java.util.UUID.fromString("0000ae8f-0000-1000-8000-00805f9b34fb"),
@@ -146,14 +158,49 @@ object ToyBle {
      * wrong prefix).
      */
     private suspend fun sendLovespouse(context: Context, commandByte: Int): Boolean {
-        val prefixes = if (lovespousePrefix in LS_PREFIXES.indices) {
-            listOf(LS_PREFIXES[lovespousePrefix])
+        val prefix = if (lovespousePrefix in LS_PREFIXES.indices) {
+            LS_PREFIX_HEX[lovespousePrefix]
+        } else {
+            null
+        }
+        return sendRfByte(context, commandByte, prefix)
+    }
+
+    /**
+     * Catalog dispatch: one explicit RF command byte under the device's own
+     * prefix when known, otherwise every known family in turn.
+     */
+    suspend fun sendRf(context: Context, command: Int, prefix: String?): Boolean =
+        lock.withLock { sendRfByte(context, command, prefix) }
+
+    /**
+     * Stop whatever is running on [channel] by sending the stop byte remembered
+     * for its last action, falling back to the universal 0x00.
+     */
+    suspend fun sendStop(context: Context, channel: String): Boolean = lock.withLock {
+        val last = lastStops[channel]
+        if (last == null) sendRfByte(context, 0x00, null)
+        else sendRfByte(context, last.first, last.second)
+    }
+
+    /** Remember the stop byte of the last RF action fired on [channel]. */
+    fun rememberStop(channel: String, stop: Int?, prefix: String?) {
+        if (stop != null) lastStops[channel] = stop to prefix
+    }
+
+    /** Stop bytes remembered per channel: channel -> (stop byte, prefix). */
+    private val lastStops = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, String?>>()
+
+    /** Encode one command byte under [prefix] (hex) and advertise it. */
+    private suspend fun sendRfByte(context: Context, command: Int, prefix: String?): Boolean {
+        val prefixes = if (prefix != null) {
+            listOf(hex(prefix))
         } else {
             LS_PREFIXES
         }
         var ok = false
         for (p in prefixes) {
-            val payload = LoveSpouseEncoder.encode(p, commandByte)
+            val payload = LoveSpouseEncoder.encode(p, command)
             val data = AdvertiseData.Builder()
                 .addManufacturerData(COMPANY_ID, payload)
                 .addServiceUuid(LS_SERVICE)

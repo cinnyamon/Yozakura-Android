@@ -203,9 +203,16 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
                         .navigationBarsPadding()
                         .verticalScroll(rememberScrollState()),
                 ) {
+                    val catalogReady by dev.toyai.yozakura.data.Devices.catalogReady
+                        .collectAsState()
+                    val friendProfile = remember(friend?.device, catalogReady) {
+                        friend?.device?.let { dev.toyai.yozakura.data.Devices.profile(it) }
+                            ?.takeIf { it.isCatalog }
+                    }
                     FriendToyBoards(
                         vm = vm,
                         kind = if (friend?.device == "lovespouse") "lovespouse" else "classic",
+                        profile = friendProfile,
                         toyAck = toyAck,
                     )
                     Spacer(Modifier.height(12.dp))
@@ -258,7 +265,12 @@ private fun CallTab(label: String, selected: Boolean, modifier: Modifier, onClic
  * plus the 3x3 grid; LoveSpouse gets its mode grid.
  */
 @Composable
-private fun FriendToyBoards(vm: FriendsViewModel, kind: String, toyAck: String?) {
+private fun FriendToyBoards(
+    vm: FriendsViewModel,
+    kind: String,
+    toyAck: String?,
+    profile: dev.toyai.yozakura.data.DeviceProfile? = null,
+) {
     var selected by remember { mutableStateOf<String?>(null) }
     var live by remember { mutableStateOf(false) }
     var activeLane by remember { mutableStateOf<Int?>(null) }
@@ -307,7 +319,10 @@ private fun FriendToyBoards(vm: FriendsViewModel, kind: String, toyAck: String?)
         else -> scheme.muted
     }
 
-    if (kind == "classic") {
+    if (profile != null) {
+        // Catalog device: the friend's own control board.
+        CatalogControls(profile = profile, selected = selected, onToggle = ::toggle)
+    } else if (kind == "classic") {
         // ------------------------------------------------------ lane canvas
         Box(
             modifier = Modifier

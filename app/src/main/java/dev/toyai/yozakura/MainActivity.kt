@@ -117,6 +117,11 @@ fun YozakuraApp(vm: ChatViewModel) {
     val nav = rememberNavController()
     val fvm: FriendsViewModel = viewModel()
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.init() }
+    // Keep the relay informed when the selected toy changes, so friends see
+    // the right device (and catalog) for this phone.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        vm.deviceId.collect { fvm.syncDevice(it) }
+    }
     // First launch shows the walkthrough; everyone else lands on their chats.
     val start = if (vm.settings.onboarded) "chats" else "onboarding"
 

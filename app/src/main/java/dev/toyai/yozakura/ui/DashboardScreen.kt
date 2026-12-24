@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,8 +43,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
@@ -52,6 +56,10 @@ import com.composables.icons.lucide.History
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.ListMusic
 import com.composables.icons.lucide.Radio
+import coil.compose.AsyncImage
+import dev.toyai.yozakura.data.ActionKind
+import dev.toyai.yozakura.data.DeviceProfile
+import dev.toyai.yozakura.data.Devices
 import kotlinx.coroutines.delay
 
 private data class TrailPoint(val x: Float, val y: Float, val lane: Int, val time: Long)
@@ -88,6 +96,8 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
     val trail = remember { mutableStateListOf<TrailPoint>() }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val deviceId by vm.deviceId.collectAsState()
+    val catalogReady by Devices.catalogReady.collectAsState()
+    val profile = remember(deviceId, catalogReady) { Devices.profile(deviceId) }
     val lanes = yozakuraLanes()
     val scheme = MaterialTheme.colorScheme
 
@@ -163,7 +173,14 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
             )
         }
 
-        if (deviceId == "lovespouse") {
+        if (profile != null && profile.isCatalog) {
+            // Catalog devices: one scrollable board built from the profile.
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            ) {
+                CatalogControls(profile = profile, selected = selected, onToggle = ::toggle)
+            }
+        } else if (deviceId == "lovespouse") {
             // LoveSpouse toys have no lanes: a grid of modes instead.
             LoveSpouseControls(selected = selected, onToggle = ::toggle)
         } else {
@@ -429,11 +446,11 @@ internal fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
                         selected = selected == "v$n",
                         onClick = { onToggle("v$n") },
                         viz = { m ->
-                            SpeedViz(
-                                level = n / 9f,
-                                color = if (selected == "v$n") scheme.primary
-                                      else scheme.onSurfaceVariant,
+                            WaveIcon(
+                                action = "v$n",
                                 modifier = m.height(32.dp),
+                                tint = if (selected == "v$n") scheme.primary
+                                      else scheme.onSurfaceVariant,
                             )
                         },
                     )
@@ -455,33 +472,73 @@ internal fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
 }
 
 /**
- * Level meter for constant-level actions (a speed, a vibration mode): a faint
- * baseline, a soft fill under the level line and the crisp line itself. A flat
- * waveform on its own reads as a misaligned dash, so every cell gets the same
- * baseline to measure against.
+ * The shared catalog control board: the selected device's photo and its own
+ * control groups, every tile showing the wave for its real command byte. Used
+ * by the Room and by the call screen so both feel like the same toy.
  */
 @Composable
-internal fun SpeedViz(level: Float, color: Color, modifier: Modifier) {
-    val baseline = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val pad = 3.dp.toPx()
-        val base = h - pad
-        val y = pad + (base - pad) * (1f - level.coerceIn(0f, 1f))
-        drawLine(
-            baseline,
-            Offset(pad, base), Offset(w - pad, base),
-            1.dp.toPx(), cap = StrokeCap.Round,
-        )
-        drawRect(
-            color.copy(alpha = 0.10f),
-            Offset(pad, y),
-            androidx.compose.ui.geometry.Size(w - 2 * pad, base - y),
-        )
-        drawLine(color, Offset(pad, y), Offset(w - pad, y), 2.dp.toPx(), cap = StrokeCap.Round)
+internal fun CatalogControls(
+    profile: DeviceProfile,
+    selected: String?,
+    onToggle: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        profile.imageUrl?.let { url ->
+            AsyncImage(
+                model = url,
+                contentDescription = profile.name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+                    .clip(MaterialTheme.shapes.large),
+            )
+            Spacer(Modifier.height(4.dp))
+        }
+        profile.groups.forEach { group ->
+            GroupLabel(group.title.uppercase())
+            val cols = when {
+                group.actions.size >= 5 -> 4
+                group.actions.size >= 3 -> 3
+                else -> group.actions.size.coerceAtLeast(1)
+            }
+            group.actions.chunked(cols).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { action ->
+                        val color = when (action.kind) {
+                            ActionKind.VIBRATION -> scheme.primary
+                            ActionKind.SUCTION -> scheme.secondary
+                            ActionKind.HEAT -> scheme.tertiary
+                            ActionKind.GENERIC -> scheme.primary
+                        }
+                        GridButton(
+                            modifier = Modifier.weight(1f),
+                            big = action.label,
+                            color = color,
+                            selected = selected == action.id,
+                            onClick = { onToggle(action.id) },
+                            viz = { m ->
+                                ActionViz(
+                                    action = action.id,
+                                    modifier = m.height(32.dp),
+                                    tint = if (selected == action.id) color
+                                           else scheme.onSurfaceVariant,
+                                    profile = profile,
+                                )
+                            },
+                        )
+                    }
+                    // Keep the last row aligned with full ones.
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
     }
 }
+
+
 
 /**
  * One cell of the command grid: the waveform itself is the star, with just a
@@ -545,6 +602,7 @@ internal fun GridButton(
             big,
             color = if (selected) color else scheme.muted,
             fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 7.dp),
         )
     }

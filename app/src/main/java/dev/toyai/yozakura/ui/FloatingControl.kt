@@ -131,9 +131,23 @@ private val builtInFloatingButtons = listOf(
     "pattern7" to "P7", "pattern8" to "P8", "pattern9" to "P9",
 )
 
-private fun floatingButtons(keys: Set<String>, patterns: List<SavedPattern>): List<FloatingButton> {
+/**
+ * The quick buttons the user turned on, in display order. Catalog devices
+ * offer their own controls as candidates; legacy families keep the built-in
+ * speed/pattern set. Saved pattern keys work for every device.
+ */
+private fun floatingButtons(
+    keys: Set<String>,
+    patterns: List<SavedPattern>,
+    profile: dev.toyai.yozakura.data.DeviceProfile? = null,
+): List<FloatingButton> {
     val out = ArrayList<FloatingButton>()
-    builtInFloatingButtons.forEach { (action, label) ->
+    val candidates = if (profile != null && profile.isCatalog) {
+        profile.groups.flatMap { g -> g.actions.map { it.id to it.label } }
+    } else {
+        builtInFloatingButtons
+    }
+    candidates.forEach { (action, label) ->
         if (action in keys) out.add(FloatingButton(action, label, action = action))
     }
     patterns.forEach { p ->
@@ -186,6 +200,7 @@ private fun buildFloatingWave(
     schedule: PatternSchedule?,
     paused: Boolean,
     sampleWhenIdle: Boolean,
+    profile: dev.toyai.yozakura.data.DeviceProfile? = null,
 ): FloatingWave {
     if (activePattern != null) {
         val slots = schedule?.takeIf { it.patternId == activePattern.id }?.slots
@@ -196,17 +211,16 @@ private fun buildFloatingWave(
             )
         return FloatingWave(
             title = activePattern.name,
-            segs = timelineFor(slots, activePattern.durationMs),
+            segs = timelineFor(slots, activePattern.durationMs, profile = profile),
             activeKey = "p:${activePattern.id}",
         )
     }
     if (run != null) {
-        val level = actionLevel(run)
-        return if (level != null) {
-            FloatingWave(actionTitle(run), emptyList(), level = level, activeKey = run)
-        } else {
-            FloatingWave(actionTitle(run), actionWave(run, compact = true), activeKey = run)
-        }
+        return FloatingWave(
+            actionTitle(run, profile),
+            actionWave(run, compact = true, profile = profile),
+            activeKey = run,
+        )
     }
     if (sampleWhenIdle) {
         val slots = buildPatternSchedule(listOf("speed1", "speed3"), 1200L, 6000L, seed = 7L)
@@ -235,12 +249,17 @@ internal fun FloatingPreview(
     val head by vm.patternHead.collectAsState()
     val schedule by vm.patternSchedule.collectAsState()
     val patterns by vm.patternList.collectAsState()
+    val deviceId by vm.deviceId.collectAsState()
+    val catalogReady by dev.toyai.yozakura.data.Devices.catalogReady.collectAsState()
+    val profile = remember(deviceId, catalogReady) {
+        dev.toyai.yozakura.data.Devices.profile(deviceId)
+    }
 
     val activePattern = remember(pid, patterns) {
         pid?.let { id -> patterns.firstOrNull { it.id == id } }
     }
-    val wave = remember(run, activePattern?.id, schedule, patterns, paused) {
-        buildFloatingWave(run, activePattern, schedule, paused, sampleWhenIdle = true)
+    val wave = remember(run, activePattern?.id, schedule, patterns, paused, profile) {
+        buildFloatingWave(run, activePattern, schedule, paused, sampleWhenIdle = true, profile = profile)
     }
     val sample = activePattern == null && run == null
     val model = FloatingModel(
@@ -255,7 +274,7 @@ internal fun FloatingPreview(
         },
         activeKey = if (sample) "speed1" else wave.activeKey,
     )
-    val buttons = remember(buttonKeys, patterns) { floatingButtons(buttonKeys, patterns) }
+    val buttons = remember(buttonKeys, patterns, profile) { floatingButtons(buttonKeys, patterns, profile) }
     val scheme = MaterialTheme.colorScheme
     val palette = floatingPalette(scheme, accent)
     val config = FloatingUiConfig(showWave, pausePos)
@@ -320,6 +339,7 @@ object FloatingControl {
         fun dp(v: Int) = (v * d).toInt()
         val dm = app.resources.displayMetrics
         val settings = AppSettings(app)
+        val profile = dev.toyai.yozakura.data.Devices.profile(settings.deviceId)
 
         vm.refreshPatterns()
         val palette = overlayPalette(app, settings)
@@ -327,7 +347,7 @@ object FloatingControl {
             showWave = settings.floatingShowWave,
             pausePos = settings.floatingPausePos,
         )
-        val buttons = floatingButtons(settings.floatingButtons, vm.patterns.all())
+        val buttons = floatingButtons(settings.floatingButtons, vm.patterns.all(), profile)
         val callbacks = FloatingCallbacks(
             onPause = { vm.togglePause() },
             onQuick = { button ->
@@ -417,7 +437,7 @@ object FloatingControl {
                                     pattern.randomOrder, pattern.maxIntervalMs,
                                     seed = pattern.id.hashCode().toLong(),
                                 )
-                            cachedSegs = timelineFor(slots, pattern.durationMs)
+                            cachedSegs = timelineFor(slots, pattern.durationMs, profile = profile)
                             cachedSchedule = st.schedule
                         }
                         card.updateModel(FloatingModel(
@@ -433,7 +453,7 @@ object FloatingControl {
                 val run = st.run
                 if (run != null) {
                     val wave = if (cachedRun == run) cachedRunWave!! else
-                        buildFloatingWave(run, null, null, st.paused, sampleWhenIdle = false).also {
+                        buildFloatingWave(run, null, null, st.paused, sampleWhenIdle = false, profile = profile).also {
                             cachedRun = run
                             cachedRunWave = it
                         }
@@ -491,7 +511,10 @@ private data class State5(
 )
 
 /** Human-readable title for a raw motor action, for the card's label. */
-private fun actionTitle(action: String): String = when {
+private fun actionTitle(
+    action: String,
+    profile: dev.toyai.yozakura.data.DeviceProfile? = null,
+): String = profile?.actionById(action)?.label ?: when {
     action == "off" -> "Idle"
     action.startsWith("speed") -> "Speed " + action.removePrefix("speed")
     action.startsWith("pattern") -> "Pattern " + action.removePrefix("pattern")

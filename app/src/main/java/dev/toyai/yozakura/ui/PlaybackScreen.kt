@@ -57,6 +57,11 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
     val playingId by vm.playingPatternId.collectAsState()
     val head by vm.patternHead.collectAsState()
     val activeSchedule by vm.patternSchedule.collectAsState()
+    val deviceId by vm.deviceId.collectAsState()
+    val catalogReady by dev.toyai.yozakura.data.Devices.catalogReady.collectAsState()
+    val deviceProfile = remember(deviceId, catalogReady) {
+        dev.toyai.yozakura.data.Devices.profile(deviceId)
+    }
 
     LaunchedEffect(Unit) { vm.refreshPatterns() }
 
@@ -94,7 +99,9 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
     }
     val schedule = activeSchedule?.takeIf { playing && it.patternId == p.id }?.slots
         ?: previewSlots
-    val segs = remember(schedule, p.durationMs) { timelineFor(schedule, p.durationMs) }
+    val segs = remember(schedule, p.durationMs, deviceProfile) {
+        timelineFor(schedule, p.durationMs, profile = deviceProfile)
+    }
     val scheme = MaterialTheme.colorScheme
 
     Column(
@@ -284,16 +291,19 @@ fun PlaybackScreen(nav: NavHostController, vm: ChatViewModel, patternId: String)
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            p.steps.forEach { act -> StepTile(act) }
+            p.steps.forEach { act -> StepTile(act, deviceProfile) }
         }
     }
 }
 
 /** One step of the sequence: compact label plus its wave trace. */
 @Composable
-private fun StepTile(action: String) {
+private fun StepTile(
+    action: String,
+    profile: dev.toyai.yozakura.data.DeviceProfile? = null,
+) {
     val scheme = MaterialTheme.colorScheme
-    val label = when {
+    val label = profile?.actionById(action)?.label ?: when {
         action.startsWith("speed") -> "S" + action.removePrefix("speed")
         action.startsWith("pattern") -> "P" + action.removePrefix("pattern")
         else -> action
@@ -312,7 +322,7 @@ private fun StepTile(action: String) {
         )
         Spacer(Modifier.width(7.dp))
         ActionViz(action, modifier = Modifier.width(30.dp).height(12.dp),
-                  tint = scheme.secondary)
+                  tint = scheme.secondary, profile = profile)
     }
 }
 

@@ -114,9 +114,14 @@ object DirectEngine {
     ): Job = scope.launch(Dispatchers.IO) {
         var failure: String? = null
         try {
-            val actions = actionsFor(deviceId)
-            val lovespouse = deviceId == "lovespouse"
-            val tools = buildTools(actions, lovespouse)
+            val profile = Devices.profile(deviceId ?: "")
+            val catalog = profile?.takeIf { it.isCatalog }
+            val actions = catalog?.let { it.actionIds() + "off" } ?: actionsFor(deviceId)
+            val tools = buildTools(
+                actions,
+                lovespouse = deviceId == "lovespouse",
+                hint = catalog?.let { toolHint(it) },
+            )
             val url = baseUrl.trimEnd('/') + "/chat/completions"
 
             // The transcript never holds the system prompt; it is rebuilt
@@ -268,16 +273,35 @@ object DirectEngine {
     }
 
     // --------------------------------------------------------------- tools
+    /**
+     * One-line description of a catalog device's controls, built from the
+     * profile's groups so the model picks real controls instead of guessing.
+     */
+    private fun toolHint(profile: DeviceProfile): String {
+        val items = profile.groups.flatMap { g ->
+            g.actions.map { "${it.id} (${it.label}, ${g.title})" }
+        }
+        return "This device's controls: ${items.joinToString("; ")}. " +
+            "off stops the toy. Nothing else is accepted."
+    }
+
     /** Mirrors the backend's _build_tools: one schema pair per device family. */
-    private fun buildTools(actions: List<String>, lovespouse: Boolean): List<JsonObject> {
-        val (actionHint, example) = if (lovespouse) {
-            ("v1 to v9 are vibration modes (1 gentle to 9 intense), " +
-                "s1 to s5 are suction levels (1 soft to 5 strong), " +
-                "heat_on/heat_off control the heater, off stops the toy.") to
+    private fun buildTools(
+        actions: List<String>,
+        lovespouse: Boolean,
+        hint: String? = null,
+    ): List<JsonObject> {
+        val (actionHint, example) = when {
+            hint != null -> hint to
+                "{\"action\": \"${actions.firstOrNull { it != "off" } ?: "off"}\"}"
+            lovespouse ->
+                ("v1 to v9 are vibration modes (1 gentle to 9 intense), " +
+                    "s1 to s5 are suction levels (1 soft to 5 strong), " +
+                    "heat_on/heat_off control the heater, off stops the toy.") to
                 "{\"action\": \"v3\"}"
-        } else {
-            ("speed1/2/3 are fixed speeds, off stops the toy, " +
-                "pattern4-9 are stronger/irregular app patterns. Nothing else is accepted.") to
+            else ->
+                ("speed1/2/3 are fixed speeds, off stops the toy, " +
+                    "pattern4-9 are stronger/irregular app patterns. Nothing else is accepted.") to
                 "{\"action\": \"speed2\"}"
         }
         val joined = actions.joinToString(", ")

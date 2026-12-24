@@ -100,7 +100,7 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("dynamic_colors", false)
         set(value) = prefs.edit().putBoolean("dynamic_colors", value).apply()
 
-    /** Selected toy family: "classic" or "lovespouse". */
+    /** Selected toy: "classic", "lovespouse", or "muse:<barcode>". */
     var deviceId: String
         get() = prefs.getString("device_id", "classic") ?: "classic"
         set(value) = prefs.edit().putString("device_id", value).apply()
@@ -109,6 +109,24 @@ class AppSettings(context: Context) {
     var lovespousePrefix: Int
         get() = prefs.getInt("lovespouse_prefix", -1)
         set(value) = prefs.edit().putInt("lovespouse_prefix", value).apply()
+
+    /** Radio transport for toy commands: "rf" (default) or "gatt". */
+    var toyTransport: String
+        get() = prefs.getString("toy_transport", "rf") ?: "rf"
+        set(value) = prefs.edit().putString("toy_transport", value).apply()
+
+    /** Catalog devices the user hearted; they float to the top of the Device page. */
+    var favoriteDevices: Set<String>
+        get() = prefs.getStringSet("favorite_devices", emptySet())?.toSet() ?: emptySet()
+        set(value) = prefs.edit().putStringSet("favorite_devices", value).apply()
+
+    /** Recently used device ids, newest first (comma-joined, capped at 8). */
+    var recentDevices: List<String>
+        get() = (prefs.getString("recent_devices", "") ?: "")
+            .split(',').filter { it.isNotBlank() }
+        set(value) = prefs.edit()
+            .putString("recent_devices", value.take(8).joinToString(","))
+            .apply()
 
     /** Keep playback alive in the background (foreground service + wake lock). */
     var backgroundKeepAlive: Boolean

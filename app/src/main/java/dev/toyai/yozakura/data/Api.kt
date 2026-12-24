@@ -139,6 +139,8 @@ class ApiClient {
         model: String?,
         phoneMotor: Boolean = false,
         device: String? = null,
+        actions: List<String>? = null,
+        actionLabels: Map<String, String>? = null,
         onEvent: (JsonObject) -> Unit,
         onDone: (String?) -> Unit,
     ): Job = scope.launch(Dispatchers.IO) {
@@ -154,6 +156,20 @@ class ApiClient {
                 // Which toy family this phone drives, so the model uses its
                 // action vocabulary (v1-9, s1-5 for LoveSpouse toys).
                 device?.let { put("device", kotlinx.serialization.json.JsonPrimitive(it)) }
+                // Catalog devices send their exact action vocabulary and
+                // labels, so the model picks real controls instead of guessing.
+                actions?.takeIf { it.isNotEmpty() }?.let { list ->
+                    put("actions", kotlinx.serialization.json.buildJsonArray {
+                        list.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+                    })
+                }
+                actionLabels?.takeIf { it.isNotEmpty() }?.let { labels ->
+                    put("action_labels", kotlinx.serialization.json.buildJsonObject {
+                        labels.forEach { (id, label) ->
+                            put(id, kotlinx.serialization.json.JsonPrimitive(label))
+                        }
+                    })
+                }
             }.toString()
             val request = Request.Builder()
                 .url("$baseUrl/api/chat/stream")

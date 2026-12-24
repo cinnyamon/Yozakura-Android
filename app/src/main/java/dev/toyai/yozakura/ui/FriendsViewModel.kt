@@ -88,6 +88,10 @@ class FriendsViewModel(app: android.app.Application) : AndroidViewModel(app) {
         relay.baseUrl = settings.relayUrl
         relay.device = settings.deviceId
         ToyBle.lovespousePrefix = settings.lovespousePrefix
+        // Parse the bundled device catalog once so catalog ids resolve here too.
+        viewModelScope.launch {
+            dev.toyai.yozakura.data.Devices.loadCatalog(getApplication())
+        }
         // Restore a previous session without asking for the password again.
         val saved = settings.relayToken
         if (saved != null) {
@@ -144,7 +148,7 @@ class FriendsViewModel(app: android.app.Application) : AndroidViewModel(app) {
             is RelayEvent.ToyExec -> {
                 viewModelScope.launch {
                     val ok = runCatching {
-                        ToyBle.send(getApplication(), event.command)
+                        execToyCommand(event.command)
                     }.getOrDefault(false)
                     relay.sendAck(event.execId, ok)
                 }
@@ -404,6 +408,37 @@ class FriendsViewModel(app: android.app.Application) : AndroidViewModel(app) {
             runCatching { relay.sendToyCommand(friend.id, command) }
                 .onFailure { if (!handleAuthFailure(it)) _error.value = it.message }
         }
+    }
+
+    /** Keep the relay's record of which toy this phone drives up to date. */
+    fun syncDevice(id: String) {
+        if (relay.device == id) return
+        relay.device = id
+        viewModelScope.launch {
+            runCatching { relay.sendDevice(id) }
+        }
+    }
+
+    /**
+     * Run a command a friend sent us. Catalog devices resolve the command
+     * through the selected profile and dispatch its own bytes; legacy
+     * families keep the plain [ToyBle.send] path.
+     */
+    private suspend fun execToyCommand(command: String): Boolean {
+        val ctx: android.app.Application = getApplication()
+        val profile = dev.toyai.yozakura.data.Devices.profile(settings.deviceId)
+        if (profile == null || !profile.isCatalog) {
+            return ToyBle.send(ctx, command)
+        }
+        if (command == "off") return ToyBle.sendStop(ctx, ToyBle.CHANNEL_FRIEND)
+        val ta = profile.actionById(command) ?: return false
+        val cmd = ta.command ?: return false
+        ToyBle.rememberStop(
+            ToyBle.CHANNEL_FRIEND,
+            ta.stop ?: dev.toyai.yozakura.data.fallbackStop(cmd),
+            profile.prefix,
+        )
+        return ToyBle.sendRf(ctx, cmd, profile.prefix)
     }
 
     fun dismissError() {

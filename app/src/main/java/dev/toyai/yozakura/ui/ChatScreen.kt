@@ -67,6 +67,11 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
     val running by vm.runningAction.collectAsState()
     val version by vm.messagesVersion.collectAsState()
     val characters by vm.characters.collectAsState()
+    val deviceId by vm.deviceId.collectAsState()
+    val catalogReady by dev.toyai.yozakura.data.Devices.catalogReady.collectAsState()
+    val deviceProfile = remember(deviceId, catalogReady) {
+        dev.toyai.yozakura.data.Devices.profile(deviceId)
+    }
     var pickerOpen by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
 
@@ -148,7 +153,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                     "assistant" -> AssistantBubble(msg.content, chat?.character?.name ?: "AI",
                                                    chat?.character?.id ?: "", chat?.character?.avatar,
                                                    vm.avatarResFor(chat?.character?.id ?: ""))
-                    else -> ToolBubble(msg)
+                    else -> ToolBubble(msg, deviceProfile)
                 }
             }
         }
@@ -278,7 +283,10 @@ private fun AssistantBubble(text: String, name: String, characterId: String,
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ToolBubble(msg: Message) {
+private fun ToolBubble(
+    msg: Message,
+    profile: dev.toyai.yozakura.data.DeviceProfile? = null,
+) {
     val args = remember(msg.args) {
         runCatching {
             kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
@@ -295,18 +303,19 @@ private fun ToolBubble(msg: Message) {
     val maxIntervalMs = (args?.get("max_interval_seconds")?.jsonPrimitive?.content
         ?.toFloatOrNull() ?: 0f) * 1000f
 
-    val segs = remember(msg.args) {
+    val segs = remember(msg.args, profile) {
         if (isPattern && steps.isNotEmpty()) {
             timelineFor(
                 steps, intervalMs.toLong(),
                 durationMs.toLong().coerceAtLeast(intervalMs.toLong()),
                 randomOrder, maxIntervalMs.toLong(),
                 seed = (msg.args ?: "").hashCode().toLong(),
+                profile = profile,
             )
         } else {
             val action = args?.get("action")?.jsonPrimitive?.content
                 ?: msg.commands.firstOrNull()?.substringAfterLast(' ')
-            actionWave(action ?: "off", compact = true)
+            actionWave(action ?: "off", compact = true, profile = profile)
         }
     }
     var details by remember(msg.args) { mutableStateOf(false) }
@@ -355,7 +364,7 @@ private fun ToolBubble(msg: Message) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                chips.forEach { act -> MiniStepChip(act) }
+                chips.forEach { act -> MiniStepChip(act, profile) }
             }
             Spacer(Modifier.height(8.dp))
             WaveformView(
@@ -404,7 +413,10 @@ private fun ToolBubble(msg: Message) {
 
 /** A tiny pill naming one step of a pattern: its label plus its wave. */
 @Composable
-private fun MiniStepChip(action: String) {
+private fun MiniStepChip(
+    action: String,
+    profile: dev.toyai.yozakura.data.DeviceProfile? = null,
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -412,7 +424,7 @@ private fun MiniStepChip(action: String) {
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(horizontal = 7.dp, vertical = 4.dp),
     ) {
-        val label = when {
+        val label = profile?.actionById(action)?.label ?: when {
             action.startsWith("speed") -> action.removePrefix("speed")
             action.startsWith("pattern") -> "P" + action.removePrefix("pattern")
             else -> action
@@ -422,7 +434,7 @@ private fun MiniStepChip(action: String) {
              maxLines = 1, softWrap = false)
         Spacer(Modifier.width(5.dp))
         ActionViz(action, modifier = Modifier.width(24.dp).height(10.dp),
-                  tint = MaterialTheme.colorScheme.secondary)
+                  tint = MaterialTheme.colorScheme.secondary, profile = profile)
     }
 }
 

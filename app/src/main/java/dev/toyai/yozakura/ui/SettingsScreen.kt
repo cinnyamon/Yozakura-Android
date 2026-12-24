@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,15 +25,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,21 +53,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -69,6 +83,7 @@ import com.composables.icons.lucide.BluetoothOff
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.Heart
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.Play
@@ -120,9 +135,7 @@ fun SettingsScreen(vm: ChatViewModel) {
         "connectivity" -> CategoryPage("Connectivity", Lucide.Wifi, onBack = { page = null }) {
             ConnectivityBody(vm, btTick, { btTick++ })
         }
-        "device" -> CategoryPage("Device", Lucide.Vibrate, onBack = { page = null }) {
-            DeviceBody(vm)
-        }
+        "device" -> DevicePage(vm, onBack = { page = null })
         "playback" -> CategoryPage("Playback", Lucide.Play, onBack = { page = null }) {
             PlaybackBody(vm, onCustomize = { page = "floating" })
         }
@@ -150,7 +163,7 @@ private fun SettingsHub(onOpen: (String) -> Unit) {
         ScreenTitle("Setup", modifier = Modifier.padding(vertical = 12.dp))
         HubRow(Lucide.Wifi, "Connectivity", "Server address, connection and Bluetooth",
             "connectivity", onOpen)
-        HubRow(Lucide.Vibrate, "Device", "Toy family and prefix targeting",
+        HubRow(Lucide.Vibrate, "Device", "Toy family, catalog devices and prefix targeting",
             "device", onOpen)
         HubRow(Lucide.Play, "Playback", "Keep patterns playing in the background",
             "playback", onOpen)
@@ -199,6 +212,27 @@ private fun HubRow(
 // ----------------------------------------------------------- category page
 
 @Composable
+private fun CategoryHeader(title: String, icon: ImageVector, onBack: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(
+                Lucide.ChevronLeft, contentDescription = "Back",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.size(4.dp))
+        Icon(icon, contentDescription = null,
+             tint = MaterialTheme.colorScheme.primary,
+             modifier = Modifier.size(18.dp))
+        Spacer(Modifier.size(8.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
 private fun CategoryPage(title: String, icon: ImageVector, onBack: () -> Unit,
                          content: @Composable () -> Unit) {
     Column(
@@ -208,26 +242,29 @@ private fun CategoryPage(title: String, icon: ImageVector, onBack: () -> Unit,
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    Lucide.ChevronLeft, contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.size(4.dp))
-            Icon(icon, contentDescription = null,
-                 tint = MaterialTheme.colorScheme.primary,
-                 modifier = Modifier.size(18.dp))
-            Spacer(Modifier.size(8.dp))
-            Text(title, style = MaterialTheme.typography.titleLarge)
-        }
+        CategoryHeader(title, icon, onBack)
         Spacer(Modifier.height(12.dp))
         content()
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+/** Same chrome as [CategoryPage], but the body is a lazily-loaded list. */
+@Composable
+private fun LazyCategoryPage(
+    title: String, icon: ImageVector, onBack: () -> Unit,
+    listState: LazyListState,
+    content: LazyListScope.() -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp),
+    ) {
+        CategoryHeader(title, icon, onBack)
+        Spacer(Modifier.height(12.dp))
+        LazyColumn(state = listState, content = content)
     }
 }
 
@@ -512,21 +549,191 @@ private fun BluetoothRow(onBtTick: () -> Unit) {
 
 // ------------------------------------------------------------------- device
 
+private const val CATALOG_PAGE = 20
+
 @Composable
-private fun DeviceBody(vm: ChatViewModel) {
+private fun DevicePage(vm: ChatViewModel, onBack: () -> Unit) {
     val deviceId by vm.deviceId.collectAsState()
     val prefix by vm.lovespousePrefix.collectAsState()
+    val transport by vm.toyTransport.collectAsState()
+    val catalogReady by dev.toyai.yozakura.data.Devices.catalogReady.collectAsState()
+    val favorites by vm.favoriteDevices.collectAsState()
+    val recents by vm.recentDevices.collectAsState()
+    val profile = remember(deviceId, catalogReady) {
+        dev.toyai.yozakura.data.Devices.profile(deviceId)
+    }
+    var detail by remember { mutableStateOf<dev.toyai.yozakura.data.DeviceProfile?>(null) }
+
+    val listState = rememberLazyListState()
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(dev.toyai.yozakura.data.CatalogFilter.ALL) }
+    var genre by remember { mutableStateOf(dev.toyai.yozakura.data.CatalogGenre.ANY) }
+    var shown by remember { mutableStateOf(CATALOG_PAGE) }
+    LaunchedEffect(query, filter, genre) {
+        shown = CATALOG_PAGE
+    }
+    val results = remember(query, filter, genre, shown, catalogReady) {
+        dev.toyai.yozakura.data.Devices.searchCatalog(query, filter, genre, 0, shown)
+    }
+    val matches = remember(query, filter, genre, catalogReady) {
+        dev.toyai.yozakura.data.Devices.catalogMatchCount(query, filter, genre)
+    }
+    // Infinite scroll: as soon as the last row nears the viewport, load the
+    // next page, so browsing 3000+ devices never needs a tap.
+    val hasMore = shown < matches
+    val hasMoreLive = rememberUpdatedState(hasMore)
+    val nearEnd by remember { derivedStateOf {
+        val info = listState.layoutInfo
+        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+        hasMoreLive.value && info.totalItemsCount > 0 &&
+            lastVisible >= info.totalItemsCount - 3
+    } }
+    LaunchedEffect(nearEnd) { if (nearEnd) shown += CATALOG_PAGE }
+
+    val favoriteProfiles = remember(favorites, catalogReady) {
+        favorites.mapNotNull { dev.toyai.yozakura.data.Devices.profile(it) }
+            .filter { it.isCatalog }
+    }
+    val recentProfiles = remember(recents, deviceId, catalogReady) {
+        recents.filter { it.startsWith("muse:") && it != deviceId }
+            .mapNotNull { dev.toyai.yozakura.data.Devices.profile(it) }
+    }
+    val hasPersonalSections = favoriteProfiles.isNotEmpty() || recentProfiles.isNotEmpty()
+
+    LazyCategoryPage("Device", Lucide.Vibrate, onBack, listState) {
+        item { ToyFamilyPanel(vm, deviceId, prefix, profile, favorites) }
+        if (profile?.isCatalog == true) {
+            item {
+                Spacer(Modifier.height(14.dp))
+                RadioPanel(transport) { vm.setToyTransport(it) }
+            }
+        }
+        if (favoriteProfiles.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(14.dp))
+                Panel("Favorites") {
+                    favoriteProfiles.forEach { device ->
+                        DeviceCard(
+                            profile = device,
+                            selected = deviceId == device.id,
+                            onClick = { vm.setDevice(device.id) },
+                            onLongClick = { detail = device },
+                            favorite = favorites.contains(device.id),
+                            onToggleFavorite = { vm.toggleFavoriteDevice(device.id) },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+        if (recentProfiles.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(14.dp))
+                Panel("Recently used") {
+                    recentProfiles.forEach { device ->
+                        DeviceCard(
+                            profile = device,
+                            selected = deviceId == device.id,
+                            onClick = { vm.setDevice(device.id) },
+                            onLongClick = { detail = device },
+                            favorite = favorites.contains(device.id),
+                            onToggleFavorite = { vm.toggleFavoriteDevice(device.id) },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+        if (hasPersonalSections) {
+            item {
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+        item {
+            Spacer(Modifier.height(14.dp))
+            CatalogSearchPanel(
+                query, { query = it },
+                filter, { filter = it },
+                genre, { genre = it },
+            )
+        }
+        item { Spacer(Modifier.height(14.dp)) }
+        if (!catalogReady) {
+            item {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Loading the device catalog…",
+                    color = MaterialTheme.colorScheme.muted,
+                    fontSize = 12.sp, lineHeight = 16.sp,
+                )
+            }
+        }
+        if (catalogReady && query.isNotBlank() && results.isEmpty()) {
+            item {
+                Text(
+                    "No catalog products found.",
+                    color = MaterialTheme.colorScheme.muted,
+                    fontSize = 12.sp, lineHeight = 16.sp,
+                )
+            }
+        }
+        items(results.chunked(2)) { pair ->
+            DeviceGridRow(
+                devices = pair,
+                deviceId = deviceId,
+                favorites = favorites,
+                onSelect = { vm.setDevice(it) },
+                onInspect = { detail = it },
+                onToggleFavorite = { vm.toggleFavoriteDevice(it) },
+            )
+        }
+        item { CatalogFooter(matches - shown) { shown += CATALOG_PAGE } }
+        item { Spacer(Modifier.height(20.dp)) }
+    }
+
+    detail?.let { device ->
+        DeviceDetailSheet(
+            profile = device,
+            selected = deviceId == device.id,
+            favorite = favorites.contains(device.id),
+            onToggleFavorite = { vm.toggleFavoriteDevice(device.id) },
+            onUse = { vm.setDevice(device.id); detail = null },
+            onDismiss = { detail = null },
+        )
+    }
+}
+
+@Composable
+private fun ToyFamilyPanel(
+    vm: ChatViewModel,
+    deviceId: String,
+    prefix: Int,
+    profile: dev.toyai.yozakura.data.DeviceProfile?,
+    favorites: Set<String>,
+) {
     val familyNames = listOf("wbMSE", "wb#C", "wb8a5E", "wb96e5", "wbeb67", "wbK96e", "wbspy")
 
     Panel("Toy family") {
-        dev.toyai.yozakura.data.Devices.ALL.forEach { profile ->
+        dev.toyai.yozakura.data.Devices.ALL.forEach { legacy ->
             ModeCard(
-                title = profile.name,
-                blurb = profile.blurb,
-                selected = deviceId == profile.id,
-                onClick = { vm.setDevice(profile.id) },
+                title = legacy.name,
+                blurb = legacy.blurb,
+                selected = deviceId == legacy.id,
+                onClick = { vm.setDevice(legacy.id) },
             )
             Spacer(Modifier.height(8.dp))
+        }
+
+        if (profile != null && profile.isCatalog) {
+            // The chosen catalog device, with its photo and identity.
+            DeviceCard(
+                profile = profile,
+                selected = true,
+                onClick = null,
+                favorite = favorites.contains(profile.id),
+                onToggleFavorite = { vm.toggleFavoriteDevice(profile.id) },
+            )
         }
 
         if (deviceId == "lovespouse") {
@@ -572,7 +779,526 @@ private fun DeviceBody(vm: ChatViewModel) {
             )
         }
     }
+}
 
+/** Transport picker for the selected catalog device. */
+@Composable
+private fun RadioPanel(transport: String, onTransport: (String) -> Unit) {
+    Panel("Radio") {
+        val scheme = MaterialTheme.colorScheme
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SettingChip(
+                label = "RF broadcast",
+                selected = transport == "rf",
+                onClick = { onTransport("rf") },
+            )
+            SettingChip(
+                label = "GATT (soon)",
+                selected = transport == "gatt",
+                onClick = { },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "RF broadcasts the command like the official app. GATT write " +
+                "support arrives with the next update.",
+            color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+        )
+    }
+}
+
+@Composable
+private fun CatalogSearchPanel(
+    query: String,
+    onQuery: (String) -> Unit,
+    filter: dev.toyai.yozakura.data.CatalogFilter,
+    onFilter: (dev.toyai.yozakura.data.CatalogFilter) -> Unit,
+    genre: dev.toyai.yozakura.data.CatalogGenre,
+    onGenre: (dev.toyai.yozakura.data.CatalogGenre) -> Unit,
+) {
+    Panel("Device catalog") {
+        val scheme = MaterialTheme.colorScheme
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQuery,
+            singleLine = true,
+            placeholder = {
+                Text("Search by name, model or barcode",
+                     color = scheme.muted, fontSize = 12.sp)
+            },
+            textStyle = androidx.compose.ui.text.TextStyle(
+                fontSize = 13.sp, color = scheme.onSurface,
+            ),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = scheme.primary,
+                unfocusedIndicatorColor = scheme.outlineVariant,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            catalogFilterLabels.forEach { (f, label) ->
+                FilterChip(label, filter == f) { onFilter(f) }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            catalogGenreLabels.forEach { (g, label) ->
+                FilterChip(label, genre == g) { onGenre(g) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Tap to select · hold for details · heart to favorite.",
+            color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+        )
+    }
+}
+
+/**
+ * A solid heart for the favorited state; lucide only ships the outline, so
+ * the filled shape borrows the same path with a solid fill.
+ */
+private val HeartFilled: ImageVector = ImageVector.Builder(
+    name = "HeartFilled",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+).apply {
+    path(fill = SolidColor(Color.Black)) {
+        // The lucide heart outline, filled: two 90-degree lobe arcs (as
+        // cubics), the top notch and the bottom tip, closed.
+        moveTo(19f, 14f)
+        curveTo(20.49f, 12.54f, 22f, 10.79f, 22f, 8.5f)
+        curveTo(22f, 5.46f, 19.54f, 3f, 16.5f, 3f)
+        curveTo(14.74f, 3f, 13.5f, 3.5f, 12f, 5f)
+        curveTo(10.5f, 3.5f, 9.26f, 3f, 7.5f, 3f)
+        curveTo(4.46f, 3f, 2f, 5.46f, 2f, 8.5f)
+        curveTo(2f, 10.8f, 3.5f, 12.55f, 5f, 14f)
+        lineTo(12f, 21f)
+        close()
+    }
+}.build()
+
+/** The six browse filters, in chip order. */
+private val catalogFilterLabels = listOf(
+    dev.toyai.yozakura.data.CatalogFilter.ALL to "All",
+    dev.toyai.yozakura.data.CatalogFilter.ONE_MOTOR to "1 motor",
+    dev.toyai.yozakura.data.CatalogFilter.TWO_MOTORS to "2 motors",
+    dev.toyai.yozakura.data.CatalogFilter.MANY_MOTORS to "3+ motors",
+    dev.toyai.yozakura.data.CatalogFilter.SUCTION to "Suction",
+    dev.toyai.yozakura.data.CatalogFilter.HEATING to "Heating",
+)
+
+/**
+ * The name-based categories, in chip order. Both the English and the Chinese
+ * vendor names feed each chip; only products whose title actually says the
+ * word show up under it.
+ */
+private val catalogGenreLabels = listOf(
+    dev.toyai.yozakura.data.CatalogGenre.ANY to "Any type",
+    dev.toyai.yozakura.data.CatalogGenre.WEARABLE to "Wearable",
+    dev.toyai.yozakura.data.CatalogGenre.ANAL to "Anal",
+    dev.toyai.yozakura.data.CatalogGenre.EGG to "Egg",
+    dev.toyai.yozakura.data.CatalogGenre.RING to "Ring",
+    dev.toyai.yozakura.data.CatalogGenre.COUPLE to "Couple",
+    dev.toyai.yozakura.data.CatalogGenre.ORAL to "Oral",
+    dev.toyai.yozakura.data.CatalogGenre.NIPPLE to "Nipple",
+    dev.toyai.yozakura.data.CatalogGenre.PROSTATE to "Prostate",
+)
+
+/** One filter pill in the catalog's horizontal chip row. */
+@Composable
+private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(9.dp)
+    Text(
+        label,
+        color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+        fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                if (selected) scheme.primary.copy(alpha = 0.12f)
+                else scheme.surfaceContainerHigh
+            )
+            .border(1.dp, if (selected) scheme.primary else scheme.outlineVariant, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    )
+}
+
+/** Bottom-of-list paging affordance; infinite scroll loads before this is needed. */
+@Composable
+private fun CatalogFooter(remaining: Int, onLoadMore: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    if (remaining <= 0) return
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, scheme.outlineVariant, RoundedCornerShape(10.dp))
+            .clickable(onClick = onLoadMore)
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "Load more · $remaining left",
+            color = scheme.primary, fontSize = 12.sp, lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+/** Two catalog cards side by side; an odd tail keeps the half-width rhythm. */
+@Composable
+private fun DeviceGridRow(
+    devices: List<dev.toyai.yozakura.data.DeviceProfile>,
+    deviceId: String,
+    favorites: Set<String>,
+    onSelect: (String) -> Unit,
+    onInspect: (dev.toyai.yozakura.data.DeviceProfile) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+) {
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            devices.forEach { device ->
+                DeviceGridCard(
+                    profile = device,
+                    selected = deviceId == device.id,
+                    favorite = favorites.contains(device.id),
+                    onClick = { onSelect(device.id) },
+                    onLongClick = { onInspect(device) },
+                    onToggleFavorite = { onToggleFavorite(device.id) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            repeat(2 - devices.size) { Spacer(Modifier.weight(1f)) }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Compact half-width catalog card: photo, name, control summary, heart. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun DeviceGridCard(
+    profile: dev.toyai.yozakura.data.DeviceProfile,
+    selected: Boolean,
+    favorite: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (selected) scheme.primary.copy(alpha = 0.10f)
+                else scheme.surfaceContainer
+            )
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) scheme.primary else scheme.outlineVariant,
+                shape = shape,
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(8.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(scheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (profile.imageUrl != null) {
+                coil.compose.AsyncImage(
+                    model = profile.imageUrl,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(5.dp),
+                )
+            } else {
+                Icon(
+                    Lucide.Vibrate,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            profile.name,
+            color = scheme.onSurface, fontSize = 12.sp, lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                controlSummary(profile),
+                color = scheme.muted, fontSize = 10.sp, lineHeight = 14.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    if (favorite) HeartFilled else Lucide.Heart,
+                    contentDescription =
+                        if (favorite) "Remove from favorites" else "Add to favorites",
+                    tint = if (favorite) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+    }
+}
+
+/** "0100 · 18 controls" — barcode first, so same-name families stay tellable apart. */
+private fun controlSummary(profile: dev.toyai.yozakura.data.DeviceProfile): String {
+    val controls = profile.groups.sumOf { it.actions.size }
+    val code = profile.barcode?.let { "$it · " } ?: ""
+    return "$code$controls controls"
+}
+
+/**
+ * One catalog device row: its photo, name and identity, selectable like the
+ * legacy family cards. `onClick = null` renders the read-only selected card.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun DeviceCard(
+    profile: dev.toyai.yozakura.data.DeviceProfile,
+    selected: Boolean,
+    onClick: (() -> Unit)?,
+    onLongClick: (() -> Unit)? = null,
+    favorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                if (selected) scheme.primary.copy(alpha = 0.10f)
+                else scheme.surfaceContainerHigh
+            )
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) scheme.primary else scheme.outlineVariant,
+                shape = shape,
+            )
+            .then(
+                if (onClick != null || onLongClick != null)
+                    Modifier.combinedClickable(
+                        onClick = onClick ?: {},
+                        onLongClick = onLongClick,
+                    )
+                else Modifier,
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(scheme.surfaceContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (profile.imageUrl != null) {
+                coil.compose.AsyncImage(
+                    model = profile.imageUrl,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(4.dp),
+                )
+            } else {
+                Icon(
+                    Lucide.Vibrate,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Spacer(Modifier.size(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                profile.name,
+                color = scheme.onSurface, fontSize = 13.sp, lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                profile.blurb,
+                color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onToggleFavorite != null) {
+            IconButton(onClick = onToggleFavorite, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    if (favorite) HeartFilled else Lucide.Heart,
+                    contentDescription =
+                        if (favorite) "Remove from favorites" else "Add to favorites",
+                    tint = if (favorite) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+        if (selected) {
+            Icon(Lucide.Check, contentDescription = null,
+                 tint = scheme.primary, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/**
+ * Hold-a-device modal: the product photo large, its identity, and every
+ * control the device carries, grouped the way the Room board groups them.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DeviceDetailSheet(
+    profile: dev.toyai.yozakura.data.DeviceProfile,
+    selected: Boolean,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onUse: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth(0.92f)
+                    .heightIn(max = 560.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(scheme.surfaceContainerHigh)
+                    .border(1.dp, scheme.outlineVariant, RoundedCornerShape(20.dp))
+                    .clickable(enabled = false) {}
+                    .padding(16.dp),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(190.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(scheme.surfaceContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (profile.imageUrl != null) {
+                        coil.compose.AsyncImage(
+                            model = profile.imageUrl,
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(10.dp),
+                        )
+                    } else {
+                        Icon(
+                            Lucide.Vibrate, contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            profile.name, color = scheme.onSurface,
+                            fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            profile.blurb, color = scheme.muted,
+                            fontSize = 12.sp, lineHeight = 16.sp,
+                        )
+                    }
+                    IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            if (favorite) HeartFilled else Lucide.Heart,
+                            contentDescription =
+                                if (favorite) "Remove from favorites" else "Add to favorites",
+                            tint = if (favorite) scheme.primary else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    profile.groups.forEach { group ->
+                        Text(
+                            group.title, color = scheme.muted,
+                            fontSize = 11.sp, lineHeight = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            group.actions.forEach { action ->
+                                Text(
+                                    action.label,
+                                    color = scheme.onSurface.copy(alpha = 0.85f),
+                                    fontSize = 11.sp, lineHeight = 15.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(scheme.surfaceContainerHighest)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = onUse,
+                    enabled = !selected,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        if (selected) "In use" else "Use this device",
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+        }
+    }
 }
 
 // ----------------------------------------------------------------- playback
@@ -752,6 +1478,11 @@ private fun PlaybackBody(vm: ChatViewModel, onCustomize: () -> Unit) {
 private fun FloatingWindowBody(vm: ChatViewModel) {
     val scheme = MaterialTheme.colorScheme
     val patterns by vm.patternList.collectAsState()
+    val deviceId by vm.deviceId.collectAsState()
+    val catalogReady by dev.toyai.yozakura.data.Devices.catalogReady.collectAsState()
+    val profile = remember(deviceId, catalogReady) {
+        dev.toyai.yozakura.data.Devices.profile(deviceId)
+    }
     LaunchedEffect(Unit) { vm.refreshPatterns() }
 
     var accent by remember { mutableStateOf(vm.settings.floatingAccent) }
@@ -869,18 +1600,27 @@ private fun FloatingWindowBody(vm: ChatViewModel) {
             color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
         )
         Spacer(Modifier.height(12.dp))
-        Text("Built-in", color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
-             fontWeight = FontWeight.SemiBold)
+        val catalog = profile?.takeIf { it.isCatalog }
+        Text(
+            if (catalog != null) "Device controls" else "Built-in",
+            color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
         Spacer(Modifier.height(6.dp))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf(
-                "speed1" to "Speed 1", "speed2" to "Speed 2", "speed3" to "Speed 3",
-                "pattern4" to "P4", "pattern5" to "P5", "pattern6" to "P6",
-                "pattern7" to "P7", "pattern8" to "P8", "pattern9" to "P9",
-            ).forEach { (key, label) ->
+            val candidates = if (catalog != null) {
+                catalog.groups.flatMap { g -> g.actions.map { it.id to it.label } }
+            } else {
+                listOf(
+                    "speed1" to "Speed 1", "speed2" to "Speed 2", "speed3" to "Speed 3",
+                    "pattern4" to "P4", "pattern5" to "P5", "pattern6" to "P6",
+                    "pattern7" to "P7", "pattern8" to "P8", "pattern9" to "P9",
+                )
+            }
+            candidates.forEach { (key, label) ->
                 SettingChip(label, key in buttons, onClick = { toggleButton(key) })
             }
         }

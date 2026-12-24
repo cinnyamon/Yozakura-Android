@@ -4,6 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -165,7 +167,10 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
 
         // Toy buttons appear while we are in a call with this friend.
         if (activeCall == friend.id) {
-            val profile = Devices.byId(friend.device)
+            val catalogReady by Devices.catalogReady.collectAsState()
+            val profile = remember(friend.device, catalogReady) {
+                Devices.byId(friend.device)
+            }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 profile.groups.forEach { group ->
                     Row(
@@ -178,8 +183,17 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
                             color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
                             modifier = Modifier.width(58.dp),
                         )
-                        group.actions.forEach { action ->
-                            ToyButton(action.label) { vm.sendToyCommand(action.id) }
+                        // Catalog groups can hold many buttons; let the strip
+                        // scroll instead of squeezing them off screen.
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                        ) {
+                            group.actions.forEach { action ->
+                                ToyButton(action.label) { vm.sendToyCommand(action.id) }
+                            }
                         }
                     }
                 }

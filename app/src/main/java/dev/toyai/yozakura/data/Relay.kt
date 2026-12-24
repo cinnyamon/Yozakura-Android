@@ -254,6 +254,11 @@ class RelayClient {
     @Volatile
     var device: String = "classic"
 
+    /** Push a device change to the relay while the socket is open. */
+    fun sendDevice(id: String) {
+        socket?.send(jsonBody("type" to "device", "device" to id))
+    }
+
     // --------------------------------------------------------------- calls
 
     fun sendCallInvite(to: String) {

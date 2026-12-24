@@ -75,6 +75,15 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     /** LoveSpouse prefix targeting: -1 cycles all families, 0..4 pin one. */
     val lovespousePrefix = MutableStateFlow(-1)
 
+    /** Radio transport for toy commands: "rf" (default) or "gatt". */
+    val toyTransport = MutableStateFlow("rf")
+
+    /** Catalog devices the user hearted; observable so the Device page re-sorts. */
+    val favoriteDevices = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Recently used device ids, newest first. */
+    val recentDevices = MutableStateFlow<List<String>>(emptyList())
+
     /**
      * The last fired motor action, kept until something stops it. Lives here,
      * not on the Room screen, so navigating away and back never loses the
@@ -107,6 +116,26 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     fun setDevice(id: String) {
         settings.deviceId = id
         deviceId.value = id
+        // Keep a short newest-first trail so the Device page can offer it.
+        val recents = settings.recentDevices.toMutableList()
+        recents.remove(id)
+        recents.add(0, id)
+        settings.recentDevices = recents
+        recentDevices.value = settings.recentDevices
+    }
+
+    /** Heart or un-heart a device; favorites float to the top of the Device page. */
+    fun toggleFavoriteDevice(id: String) {
+        val next = settings.favoriteDevices.toMutableSet()
+        if (!next.remove(id)) next.add(id)
+        settings.favoriteDevices = next
+        favoriteDevices.value = next
+    }
+
+    /** Choose the radio transport for toy commands. */
+    fun setToyTransport(transport: String) {
+        settings.toyTransport = transport
+        toyTransport.value = transport
     }
 
     /** Switch between the Yozakura backend and a direct model-server setup. */
@@ -180,7 +209,14 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         pinned.value = settings.pinnedIds()
         deviceId.value = settings.deviceId
         lovespousePrefix.value = settings.lovespousePrefix
+        toyTransport.value = settings.toyTransport
+        favoriteDevices.value = settings.favoriteDevices
+        recentDevices.value = settings.recentDevices
         dev.toyai.yozakura.data.ToyBle.lovespousePrefix = settings.lovespousePrefix
+        // Parse the bundled device catalog once so catalog ids resolve anywhere.
+        viewModelScope.launch {
+            dev.toyai.yozakura.data.Devices.loadCatalog(getApplication())
+        }
         error.value = null
         viewModelScope.launch {
             // The very first request after a cold start can race a not-yet-warm
@@ -315,6 +351,8 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                 onDone = done,
             )
         } else {
+            val catalog = dev.toyai.yozakura.data.Devices
+                .profile(settings.deviceId)?.takeIf { it.isCatalog }
             api.streamChat(
                 scope = viewModelScope,
                 chatId = chatId,
@@ -322,6 +360,10 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                 model = null,
                 phoneMotor = true,
                 device = settings.deviceId.takeIf { it != "classic" },
+                actions = catalog?.let { it.actionIds() + "off" },
+                actionLabels = catalog?.let { p ->
+                    p.groups.flatMap { g -> g.actions.map { it.id to it.label } }.toMap()
+                },
                 onEvent = handler,
                 onDone = done,
             )
@@ -487,11 +529,18 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
     private suspend fun dispatchMotor(action: String) {
         val ctx: android.app.Application = getApplication()
-        val viaBle = ToyBle.send(ctx, action)
+        val profile = dev.toyai.yozakura.data.Devices.profile(deviceId.value)
+        val catalog = profile?.takeIf { it.isCatalog }
+        val viaBle = if (catalog != null) {
+            dispatchCatalogMotor(ctx, catalog, action)
+        } else {
+            ToyBle.send(ctx, action)
+        }
         if (viaBle) {
             appendLog(action, "ble", ok = true)
-        } else if (isDirect) {
-            // No backend to fall back to in direct mode: Bluetooth or nothing.
+        } else if (catalog != null || isDirect) {
+            // Catalog toys are driven only from this phone, and direct mode has
+            // no backend: Bluetooth or nothing.
             appendLog(action, "ble", ok = false)
             error.value = "Motor command failed. Check Bluetooth."
         } else {
@@ -501,6 +550,26 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             appendLog(action, "server", ok)
             if (!ok) error.value = "Motor command failed. Check Setup or Bluetooth."
         }
+    }
+
+    /**
+     * Catalog device dispatch: the action's own command byte under the
+     * device's broadcast prefix. "off" replays the stop byte of the last
+     * action fired on this channel, so the right motor actually stops.
+     */
+    private suspend fun dispatchCatalogMotor(
+        ctx: android.app.Application,
+        profile: dev.toyai.yozakura.data.DeviceProfile,
+        action: String,
+    ): Boolean {
+        if (action == "off") return ToyBle.sendStop(ctx, ToyBle.CHANNEL_LOCAL)
+        val ta = profile.actionById(action) ?: return false
+        val cmd = ta.command ?: return false
+        ToyBle.rememberStop(
+            ToyBle.CHANNEL_LOCAL, ta.stop ?: dev.toyai.yozakura.data.fallbackStop(cmd),
+            profile.prefix,
+        )
+        return ToyBle.sendRf(ctx, cmd, profile.prefix)
     }
 
     private fun appendLog(action: String, via: String, ok: Boolean) {
