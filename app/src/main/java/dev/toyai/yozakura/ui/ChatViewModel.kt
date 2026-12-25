@@ -80,6 +80,13 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     val messagesVersion = MutableStateFlow(0)          // bump to notify screens
     val streamingChat = MutableStateFlow<String?>(null)
     val error = MutableStateFlow<String?>(null)
+
+    /**
+     * The failure of the most recent turn, as (chatId, message): shown inside
+     * that chat's reply box while it waits for the next message. Cleared on the
+     * next send, so a stale error never haunts a healthy conversation.
+     */
+    val turnError = MutableStateFlow<Pair<String, String>?>(null)
     val characters = MutableStateFlow<List<CharacterInfo>>(emptyList())
     val health = MutableStateFlow<String?>(null)       // model info or null
 
@@ -337,6 +344,8 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     fun send(chatId: String, text: String) {
         if (text.isBlank() || streamingChat.value != null) return
         error.value = null
+        // A fresh turn retires this chat's previous error, if any.
+        if (turnError.value?.first == chatId) turnError.value = null
         val list = messagesByChat.getOrPut(chatId) { mutableListOf() }
         list.add(Message(role = "user", content = text))
         bumped
@@ -349,7 +358,10 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             // Refresh first, but never let the refresh's error-clearing wipe
             // a turn failure: the user must see why nothing came back.
             refreshChats(clearError = failure == null)
-            if (failure != null) error.value = failure
+            if (failure != null) {
+                error.value = failure
+                turnError.value = chatId to failure
+            }
         }
 
         if (isDirect) {
@@ -616,6 +628,13 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     /** Playback position 0..1 of the running pattern, for the scrubber. */
     val patternHead = MutableStateFlow(0f)
 
+    /**
+     * Args of the motor_pattern tool call that started the pattern currently
+     * playing, so the chat's tool card can draw its playhead over the exact
+     * call that fired it. Null when nothing AI-driven is running.
+     */
+    val aiPatternKey = MutableStateFlow<String?>(null)
+
     private var patternJob: Job? = null
     private var patternRun = 0L
 
@@ -648,8 +667,12 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             maxIntervalMs = maxIntervalMs,
             name = autoName(steps),
         )
+        // Remember which tool call fired this pattern, so its chat card can
+        // draw the playhead while it runs. Set after playPattern, which starts
+        // every run keyless, so replays from the library never steal it.
         refreshPatterns()
         playPattern(p)
+        aiPatternKey.value = argsJson?.trim()
     }
 
     /**
@@ -680,6 +703,9 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                     speed: Float = p.speed) {
         val sp = speed.coerceIn(0.25f, 4f)
         val token = ++patternRun
+        // Every run starts keyless; startAIPattern re-arms the key afterwards,
+        // so a library replay never leaves a stale playhead on a chat card.
+        aiPatternKey.value = null
         val schedule = buildPatternSchedule(
             p.steps, p.intervalMs, p.durationMs, p.randomOrder, p.maxIntervalMs,
             seed = if (p.randomOrder || p.maxIntervalMs > p.intervalMs) System.nanoTime() else 0L,

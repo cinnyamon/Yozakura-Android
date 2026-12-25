@@ -1,5 +1,10 @@
 package dev.toyai.yozakura.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
@@ -26,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -43,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 
@@ -58,16 +66,22 @@ import kotlinx.coroutines.delay
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
     val chats by vm.chats.collectAsState()
     val error by vm.error.collectAsState()
+    val allTurnError by vm.turnError.collectAsState()
     val streaming by vm.streamingChat.collectAsState()
     val running by vm.runningAction.collectAsState()
     val version by vm.messagesVersion.collectAsState()
     val characters by vm.characters.collectAsState()
     val deviceId by vm.deviceId.collectAsState()
+    val patternHead by vm.patternHead.collectAsState()
+    val playingPatternId by vm.playingPatternId.collectAsState()
+    val aiPatternKey by vm.aiPatternKey.collectAsState()
     val catalogReady by dev.toyai.yozakura.data.Devices.catalogReady.collectAsState()
     val deviceProfile = remember(deviceId, catalogReady) {
         dev.toyai.yozakura.data.Devices.profile(deviceId)
@@ -76,21 +90,29 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
     var draft by remember { mutableStateOf("") }
 
     val chat = chats.firstOrNull { it.id == chatId }
+    // This chat's own turn failure, if the last turn here did not complete.
+    val turnError = allTurnError?.takeIf { it.first == chatId }?.second
     // Copy on each bump so LazyColumn sees fresh contents, not a mutated list.
     val messages = remember(chatId, version) { vm.messagesOf(chatId).toList() }
     val listState = rememberLazyListState()
+
+    // The reply box that waits for the AI: typing dots while a turn streams,
+    // the turn's error once it fails.
+    val showPending = streaming == chatId || turnError != null
 
     // Stick to the bottom as content arrives. On first open, force-scroll once
     // (waiting for layout); afterwards only follow if the reader is already
     // near the bottom, so scrolling back through history isn't fought.
     var initialScrollDone by remember(chatId) { mutableStateOf(false) }
-    LaunchedEffect(chatId, version) {
+    LaunchedEffect(chatId, version, showPending) {
         while (listState.layoutInfo.visibleItemsInfo.isEmpty()) delay(16)
         if (messages.isEmpty()) return@LaunchedEffect
+        // The pending reply box sits one slot past the last message.
+        val lastIndex = messages.lastIndex + if (showPending) 1 else 0
         val lastVisible = listState.layoutInfo.visibleItemsInfo.last().index
-        val nearBottom = lastVisible >= messages.lastIndex - 2
+        val nearBottom = lastVisible >= lastIndex - 2
         if (!initialScrollDone || nearBottom) {
-            listState.scrollToItem(messages.lastIndex)
+            listState.scrollToItem(lastIndex)
             initialScrollDone = true
         }
     }
@@ -134,7 +156,9 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
             }
         }
 
-        if (error != null) {
+        // Setup/connection errors live up here; a failed turn's error is shown
+        // inside the character's reply box instead, so it never appears twice.
+        if (error != null && turnError == null) {
             Text(error!!, color = MaterialTheme.colorScheme.error,
                  style = MaterialTheme.typography.bodyMedium,
                  modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
@@ -153,7 +177,26 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                     "assistant" -> AssistantBubble(msg.content, chat?.character?.name ?: "AI",
                                                    chat?.character?.id ?: "", chat?.character?.avatar,
                                                    vm.avatarResFor(chat?.character?.id ?: ""))
-                    else -> ToolBubble(msg, deviceProfile)
+                    else -> {
+                        // The playhead only belongs to the tool card whose
+                        // exact args are the pattern running right now.
+                        val key = msg.args?.trim()
+                        val playhead = if (msg.name == "motor_pattern" &&
+                            playingPatternId != null && key != null && key == aiPatternKey
+                        ) patternHead else null
+                        ToolBubble(msg, deviceProfile, playhead = playhead)
+                    }
+                }
+            }
+            if (showPending) {
+                item {
+                    PendingBubble(
+                        name = chat?.character?.name ?: "AI",
+                        characterId = chat?.character?.id ?: "",
+                        avatar = chat?.character?.avatar,
+                        avatarRes = vm.avatarResFor(chat?.character?.id ?: ""),
+                        failure = turnError,
+                    )
                 }
             }
         }
@@ -277,6 +320,86 @@ private fun AssistantBubble(text: String, name: String, characterId: String,
 }
 
 /**
+ * The character's reply box while the AI works: three dots pulsing in
+ * sequence, or the turn's error once it failed. Same shell as an assistant
+ * bubble, so the conversation reads as one continuous thread.
+ */
+@Composable
+private fun PendingBubble(
+    name: String,
+    characterId: String,
+    avatar: String?,
+    avatarRes: Int?,
+    failure: String?,
+) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        CharacterAvatar(name, characterAccent(characterId), size = 30, ring = true,
+                        avatar = avatar, avatarRes = avatarRes)
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleMedium,
+                 fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium,
+                 modifier = Modifier.padding(bottom = 4.dp))
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 300.dp)
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = 4.dp, topEnd = 16.dp,
+                            bottomStart = 16.dp, bottomEnd = 16.dp,
+                        )
+                    )
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 15.dp, vertical = 12.dp),
+            ) {
+                if (failure != null) {
+                    Text(
+                        failure,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else {
+                    TypingDots(MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+        }
+    }
+}
+
+/** Three dots rising and falling one after another: the AI is writing. */
+@Composable
+private fun TypingDots(tint: Color) {
+    val transition = rememberInfiniteTransition(label = "typing")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.padding(vertical = 2.dp),
+    ) {
+        repeat(3) { i ->
+            val p = transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1100, delayMillis = i * 160),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "dot$i",
+            ).value
+            // One soft hump per cycle: brighten and lift mid-flight, rest at
+            // both ends, so the stagger reads as a wave travelling the dots.
+            val hump = sin(PI * p.toDouble()).toFloat().coerceIn(0f, 1f)
+            Box(
+                Modifier
+                    .size(7.dp)
+                    .offset(y = (-2.5f * hump).dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = 0.25f + 0.75f * hump)),
+            )
+        }
+    }
+}
+
+/**
  * A tool call rendered as pure design: just the waveform of what the AI
  * built. All the text lives in the long-press details dialog, so the chat
  * stays quiet and visual.
@@ -286,6 +409,7 @@ private fun AssistantBubble(text: String, name: String, characterId: String,
 private fun ToolBubble(
     msg: Message,
     profile: dev.toyai.yozakura.data.DeviceProfile? = null,
+    playhead: Float? = null,
 ) {
     val args = remember(msg.args) {
         runCatching {
@@ -369,7 +493,7 @@ private fun ToolBubble(
             Spacer(Modifier.height(8.dp))
             WaveformView(
                 segs = segs,
-                progress = null,
+                progress = playhead,
                 modifier = Modifier.fillMaxWidth().height(44.dp),
                 tint = if (isPattern) MaterialTheme.colorScheme.primary else Yozakura.Jade,
             )
