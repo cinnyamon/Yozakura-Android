@@ -59,8 +59,6 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.PhoneOff
 import kotlinx.coroutines.delay
 
-private data class CallTrailPoint(val x: Float, val y: Float, val lane: Int, val time: Long)
-
 /**
  * Full-screen in-call view: the peer, a running timer, chat and their toy
  * board. Every board command travels through the relay to the friend's phone,
@@ -304,9 +302,9 @@ private fun CallTab(
 
 /**
  * The friend's toy board, aimed at their phone over the relay: the Room's
- * Bloom dial when the toy has drawn levels (releasing the dial stops it, so
- * nothing else is needed), otherwise their device's own board. Then STOP.
- * Every command travels through the relay.
+ * Bloom dial on top when the toy has drawn levels, then their device's own
+ * board (the classic patterns or the LoveSpouse modes), then STOP. Every
+ * command travels through the relay.
  */
 @Composable
 private fun FriendToyBoards(
@@ -317,28 +315,12 @@ private fun FriendToyBoards(
     profile: dev.toyai.yozakura.data.DeviceProfile? = null,
 ) {
     var selected by remember { mutableStateOf<String?>(null) }
-    var live by remember { mutableStateOf(false) }
-    var activeLane by remember { mutableStateOf<Int?>(null) }
     var lastFire by remember { mutableStateOf(0L) }
-    val trail = remember { mutableStateListOf<CallTrailPoint>() }
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val lanes = yozakuraLanes()
     val scheme = MaterialTheme.colorScheme
     val levelActions = remember(deviceId, profile) {
         bloomLevelActions(deviceId, profile)
     }
-
-    // Fade ticker: only runs while there is something to fade.
-    LaunchedEffect(live, trail.isNotEmpty()) {
-        while (live || trail.isNotEmpty()) {
-            now = System.currentTimeMillis()
-            trail.removeAll { it.time < now - TRAIL_MS - 200 }
-            delay(50)
-        }
-    }
-
-    fun laneOf(y: Float, height: Float): Int =
-        (y / (height / 3f)).toInt().coerceIn(0, 2)
 
     fun fire(action: String, force: Boolean = false) {
         val t = System.currentTimeMillis()
@@ -351,9 +333,6 @@ private fun FriendToyBoards(
     /** Tap on a grid cell: fire it, or tap the lit one again to stop. */
     fun toggle(action: String) {
         if (selected == action) {
-            live = false
-            activeLane = null
-            trail.clear()
             selected = null
             vm.sendToyCommand("off")
         } else {
@@ -368,9 +347,7 @@ private fun FriendToyBoards(
     }
 
     if (levelActions.isNotEmpty()) {
-        // The Room's freehand dial is the control. Releasing it stops the toy,
-        // so the device's own board would just be a second card doing the
-        // same job; the dial stands alone here.
+        // The Room's freehand dial: drag to pick levels live, release to stop.
         BloomRoomCard(
             levelActions = levelActions,
             selected = selected,
@@ -379,123 +356,15 @@ private fun FriendToyBoards(
             onAction = { action -> fire(action) },
             onOff = { vm.sendToyCommand("off") },
         )
-    } else if (profile != null) {
+        Spacer(Modifier.height(14.dp))
+    }
+
+    if (profile != null) {
         // Catalog device: the friend's own control board.
         CatalogControls(profile = profile, selected = selected, onToggle = ::toggle)
     } else if (kind == "classic") {
-        // ------------------------------------------------------ lane canvas
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(180.dp)
-                .clip(MaterialTheme.shapes.large)
-                .background(scheme.surfaceContainer)
-                .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.large)
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            var lane: Int? = null
-                            live = true
-                            val l0 = laneOf(down.position.y, size.height.toFloat())
-                            lane = l0
-                            activeLane = l0
-                            trail.add(CallTrailPoint(down.position.x, down.position.y, l0, System.currentTimeMillis()))
-                            fire(lanes[l0].action)
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.first()
-                                if (!change.pressed) break
-                                val l = laneOf(change.position.y, size.height.toFloat())
-                                trail.add(CallTrailPoint(change.position.x, change.position.y, l, System.currentTimeMillis()))
-                                if (l != lane) {
-                                    lane = l
-                                    activeLane = l
-                                    fire(lanes[l].action)
-                                }
-                            }
-                            live = false
-                            activeLane = null
-                            lane = null
-                            vm.sendToyCommand("off")
-                        }
-                    }
-                },
-        ) {
-            val gridColor = scheme.outlineVariant.copy(alpha = 0.6f)
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val laneH = size.height / 3f
-                for (i in 0..2) {
-                    val top = i * laneH
-                    when {
-                        activeLane == i -> drawRect(
-                            lanes[i].color.copy(alpha = 0.10f),
-                            Offset(0f, top),
-                            androidx.compose.ui.geometry.Size(size.width, laneH),
-                        )
-                        i % 2 == 1 -> drawRect(
-                            Color.White.copy(alpha = 0.025f),
-                            Offset(0f, top),
-                            androidx.compose.ui.geometry.Size(size.width, laneH),
-                        )
-                    }
-                    if (i in 1..2) {
-                        drawLine(
-                            gridColor,
-                            Offset(0f, top), Offset(size.width, top),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(
-                                floatArrayOf(8.dp.toPx(), 8.dp.toPx())
-                            ),
-                        )
-                    }
-                }
-                // trail: one connected, fading stroke through recent points
-                for (i in 1 until trail.size) {
-                    val a = trail[i - 1]
-                    val b = trail[i]
-                    val age = now - b.time
-                    if (age > TRAIL_MS) continue
-                    val fade = (1f - age / TRAIL_MS).toFloat().coerceIn(0f, 1f)
-                    drawLine(
-                        lanes[b.lane].color.copy(alpha = fade * 0.85f),
-                        Offset(a.x, a.y), Offset(b.x, b.y),
-                        strokeWidth = (3.dp + 6.dp * fade).toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
-                // glowing head at the finger
-                if (live && trail.isNotEmpty()) {
-                    val last = trail.last()
-                    val headColor = lanes[last.lane].color
-                    drawCircle(headColor.copy(alpha = 0.25f), radius = 16.dp.toPx(),
-                               center = Offset(last.x, last.y))
-                    drawCircle(headColor.copy(alpha = 0.6f), radius = 9.dp.toPx(),
-                               center = Offset(last.x, last.y))
-                    drawCircle(Color.White, radius = 4.dp.toPx(),
-                               center = Offset(last.x, last.y))
-                }
-            }
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                lanes.forEach { lane ->
-                    Text(
-                        lane.label, color = lane.color.copy(alpha = 0.8f),
-                        fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 2.sp,
-                        modifier = Modifier.padding(start = 12.dp, top = 8.dp),
-                    )
-                }
-            }
-        }
-        Text(
-            "Drag across lanes. Release to stop.",
-            color = scheme.muted, fontSize = 12.sp, lineHeight = 16.sp,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        Spacer(Modifier.height(14.dp))
+        // The dial above already covers the three speeds, so the board here is
+        // just the pattern tiles: row 1 the built-in speeds, rows 2-3 P4-P9.
 
         // ------------------------------------------------------- 3x3 command grid
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -556,9 +425,6 @@ private fun FriendToyBoards(
             .clip(MaterialTheme.shapes.medium)
             .background(scheme.error)
             .clickable {
-                trail.clear()
-                live = false
-                activeLane = null
                 selected = null
                 vm.sendToyCommand("off")
             },
@@ -585,5 +451,4 @@ private fun FriendToyBoards(
     }
 }
 
-private const val TRAIL_MS = 1400L
 private const val FIRE_THROTTLE_MS = 50L
