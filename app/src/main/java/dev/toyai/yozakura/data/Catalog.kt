@@ -88,9 +88,13 @@ object Catalog {
     }
 
     /** Build (and cache) the profile for one barcode, or null when unknown. */
-    fun profile(barcode: String): DeviceProfile? =
-        profileCache.getOrPut(barcode) { buildProfile(barcode) ?: PLACEHOLDER }
+    fun profile(barcode: String): DeviceProfile? {
+        // Before the catalog finishes loading we cannot tell "unknown" from
+        // "not parsed yet", so never cache a miss during that window.
+        if (byBarcode.isEmpty()) return null
+        return profileCache.getOrPut(barcode) { buildProfile(barcode) ?: PLACEHOLDER }
             .takeIf { it !== PLACEHOLDER }
+    }
 
     private val PLACEHOLDER = DeviceProfile(
         id = "muse:__missing__", name = "", blurb = "", groups = emptyList(),
