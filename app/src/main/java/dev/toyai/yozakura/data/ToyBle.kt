@@ -10,7 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -119,8 +119,7 @@ object ToyBle {
 
     private val lock = Mutex()
 
-    /** Keeps pulses alive long enough for the stack to emit real packets. */
-    private val scope = kotlinx.coroutines.MainScope()
+    /** Keep each pulse alive long enough for the stack to emit real packets. */
     private const val PULSE_MS = 260L
 
     /** Dwell per prefix while cycling families in one LoveSpouse dispatch. */
@@ -250,31 +249,42 @@ object ToyBle {
     }
 
     /**
-     * One start → keep alive briefly → stop cycle. Stopping the moment the
-     * advertise "starts" can beat the first radio event, so the packet stays
-     * live for a short window instead; the toy hears it for sure.
+     * One start → stay live → stop cycle. The dwell must finish before the
+     * next command can start: starting a new advertisement while the old one
+     * is still running makes the advertiser reject or drop it, which is what
+     * made rapid speed switches arrive late or not at all. The caller holds
+     * the send lock across the whole pulse, so pulses never overlap.
      */
     private suspend fun pulse(
         advertiser: android.bluetooth.le.BluetoothLeAdvertiser,
         settings: AdvertiseSettings,
         data: AdvertiseData,
         dwellMs: Long,
-    ): Boolean = suspendCancellableCoroutine { cont ->
+    ): Boolean {
         lateinit var callback: AdvertiseCallback
-        callback = object : AdvertiseCallback() {
-            override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
-                if (cont.isActive) cont.resume(true)
-                scope.launch {
-                    kotlinx.coroutines.delay(dwellMs)
-                    runCatching { advertiser.stopAdvertising(callback) }
+        val started = suspendCancellableCoroutine { cont ->
+            callback = object : AdvertiseCallback() {
+                override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
+                    if (cont.isActive) cont.resume(true)
+                }
+                override fun onStartFailure(errorCode: Int) {
+                    if (cont.isActive) cont.resume(false)
                 }
             }
-            override fun onStartFailure(errorCode: Int) {
-                if (cont.isActive) cont.resume(false)
+            cont.invokeOnCancellation {
+                runCatching { advertiser.stopAdvertising(callback) }
             }
+            val ok = runCatching {
+                advertiser.startAdvertising(settings, data, callback)
+            }.isSuccess
+            if (!ok && cont.isActive) cont.resume(false)
         }
-        cont.invokeOnCancellation { runCatching { advertiser.stopAdvertising(callback) } }
-        val started = runCatching { advertiser.startAdvertising(settings, data, callback) }.isSuccess
-        if (!started && cont.isActive) cont.resume(false)
+        if (!started) return false
+        try {
+            delay(dwellMs)
+        } finally {
+            runCatching { advertiser.stopAdvertising(callback) }
+        }
+        return true
     }
 }
