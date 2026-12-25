@@ -5,13 +5,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -25,8 +29,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.composables.icons.lucide.Gauge
@@ -34,8 +42,6 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MessagesSquare
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Users
-import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -122,11 +128,24 @@ fun YozakuraApp(vm: ChatViewModel) {
     androidx.compose.runtime.LaunchedEffect(Unit) {
         vm.deviceId.collect { fvm.syncDevice(it) }
     }
-    // First launch shows the walkthrough; everyone else lands on their chats.
-    val start = if (vm.settings.onboarded) "chats" else "onboarding"
+    // The four tab pages stay composed at all times, side by side in a row,
+    // and switching tabs only slides that row. A tap therefore never pays the
+    // cost of building a page from scratch, which is what made the old
+    // cross-fade feel slow: the incoming page appeared late, near the end of
+    // the animation. Detail routes (a chat, patterns, calls, the walkthrough)
+    // ride in a small NavHost on top of the pager and cover it fully.
+    var tab by rememberSaveable { mutableStateOf("chats") }
+    val tabIndex = tabs.indexOfFirst { it.route == tab }.coerceAtLeast(0)
+    val pagerX by animateFloatAsState(
+        targetValue = tabIndex.toFloat(),
+        animationSpec = tween(300, easing = FastOutSlowInEasing),
+        label = "pagerX",
+    )
 
     val backStack by nav.currentBackStackEntryAsState()
-    val showBar = tabs.any { it.route == backStack?.destination?.route }
+    // The bar only exists while no overlay is showing; "root" is the empty
+    // base of the detail NavHost, i.e. the pager is the visible thing.
+    val onOverlay = backStack?.destination?.route != "root"
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -134,7 +153,7 @@ fun YozakuraApp(vm: ChatViewModel) {
         // so header and composer bands paint behind the status and gesture bars.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (showBar) {
+            if (!onOverlay) {
                 // Extend the bar's surface all the way under the system
                 // gesture pill instead of leaving a bare gap at the bottom.
                 NavigationBar(
@@ -144,20 +163,12 @@ fun YozakuraApp(vm: ChatViewModel) {
                         .background(MaterialTheme.colorScheme.surface)
                         .windowInsetsPadding(WindowInsets.navigationBars),
                 ) {
-                    tabs.forEach { tab ->
-                        val selected = backStack?.destination?.hierarchy
-                            ?.any { it.route == tab.route } == true
+                    tabs.forEach { t ->
                         NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                nav.navigate(tab.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
+                            selected = t.route == tab,
+                            onClick = { tab = t.route },
+                            icon = { Icon(t.icon, contentDescription = t.label) },
+                            label = { Text(t.label) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.primary,
                                 selectedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -171,41 +182,70 @@ fun YozakuraApp(vm: ChatViewModel) {
             }
         },
     ) { padding ->
-        NavHost(
-            navController = nav,
-            startDestination = start,
-            modifier = Modifier.padding(padding),
-            // Quick, springy cross-fade with a hint of travel: the app should
-            // feel instant, not like a page load.
-            enterTransition = {
-                fadeIn(tween(180)) +
-                    slideInHorizontally(tween(260)) { it / 20 }
-            },
-            exitTransition = { fadeOut(tween(140)) },
-            popEnterTransition = { fadeIn(tween(180)) },
-            popExitTransition = {
-                fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { it / 20 }
-            },
+        Box(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .graphicsLayer { clip = true },
         ) {
-            composable("onboarding") { OnboardingScreen(nav, vm) }
-            composable("chats") { ChatListScreen(nav, vm) }
-            composable("chat/{chatId}") { entry ->
-                ChatScreen(nav, vm, entry.arguments?.getString("chatId") ?: "")
+            // Stacked, not a Row: a Row would measure every page but the
+            // first with the leftover width, collapsing them to zero.
+            tabs.forEachIndexed { i, t ->
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { translationX = (i - pagerX) * size.width },
+                ) {
+                    when (t.route) {
+                        "chats" -> ChatListScreen(nav, vm)
+                        "dashboard" -> DashboardScreen(nav, vm)
+                        "friends" -> FriendsScreen(nav, fvm)
+                        else -> SettingsScreen(vm)
+                    }
+                }
             }
-            composable("dashboard") { DashboardScreen(nav, vm) }
-            composable("friends") { FriendsScreen(nav, fvm) }
-            composable("friend/{friendId}") { entry ->
-                FriendChatScreen(nav, fvm, entry.arguments?.getString("friendId") ?: "")
+            NavHost(
+                navController = nav,
+                startDestination = if (vm.settings.onboarded) "root" else "onboarding",
+                // Opaque while a detail screen is up, because the pager sits
+                // underneath and those screens paint their own bands but not
+                // a full backdrop. Transparent at the empty root so the pager
+                // stays visible, and on pop the leaving screen slides away
+                // over the pager coming back into view.
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (onOverlay) MaterialTheme.colorScheme.background
+                        else Color.Transparent
+                    ),
+                // Detail pages push in from the right over the pager and
+                // leave the same way; the pager underneath never moves.
+                enterTransition = {
+                    slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it }
+                },
+                exitTransition = { fadeOut(tween(160, easing = FastOutSlowInEasing)) },
+                popEnterTransition = { fadeIn(tween(120, easing = FastOutSlowInEasing)) },
+                popExitTransition = {
+                    slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it }
+                },
+            ) {
+                composable("root") {}
+                composable("onboarding") { OnboardingScreen(nav, vm) }
+                composable("chat/{chatId}") { entry ->
+                    ChatScreen(nav, vm, entry.arguments?.getString("chatId") ?: "")
+                }
+                composable("friend/{friendId}") { entry ->
+                    FriendChatScreen(nav, fvm, entry.arguments?.getString("friendId") ?: "")
+                }
+                composable("call/{friendId}") { entry ->
+                    CallScreen(nav, fvm, entry.arguments?.getString("friendId") ?: "")
+                }
+                composable("log") { LogScreen(nav, vm) }
+                composable("patterns") { PatternsScreen(nav, vm) }
+                composable("playback/{patternId}") { entry ->
+                    PlaybackScreen(nav, vm, entry.arguments?.getString("patternId") ?: "")
+                }
             }
-            composable("call/{friendId}") { entry ->
-                CallScreen(nav, fvm, entry.arguments?.getString("friendId") ?: "")
-            }
-            composable("log") { LogScreen(nav, vm) }
-            composable("patterns") { PatternsScreen(nav, vm) }
-            composable("playback/{patternId}") { entry ->
-                PlaybackScreen(nav, vm, entry.arguments?.getString("patternId") ?: "")
-            }
-            composable("settings") { SettingsScreen(vm) }
         }
     }
 }

@@ -87,7 +87,9 @@ fun OnboardingScreen(nav: NavHostController, vm: ChatViewModel) {
                 // The walkthrough is about the direct setup, so make it the
                 // active mode even before the address is typed in.
                 vm.setConnectionMode("direct")
-                nav.navigate("chats") {
+                // "root" is the empty base of the detail NavHost; the tab
+                // pager underneath becomes visible once this pops away.
+                nav.navigate("root") {
                     popUpTo("onboarding") { inclusive = true }
                 }
             },
