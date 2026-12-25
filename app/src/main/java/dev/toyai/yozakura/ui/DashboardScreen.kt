@@ -1,13 +1,21 @@
 package dev.toyai.yozakura.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +27,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,32 +48,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import coil.compose.AsyncImage
 import com.composables.icons.lucide.BluetoothConnected
 import com.composables.icons.lucide.CircleStop
 import com.composables.icons.lucide.History
-import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.ListMusic
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.PenLine
 import com.composables.icons.lucide.Radio
-import coil.compose.AsyncImage
 import dev.toyai.yozakura.data.ActionKind
 import dev.toyai.yozakura.data.DeviceProfile
 import dev.toyai.yozakura.data.Devices
+import dev.toyai.yozakura.data.bloomLevelFor
 import kotlinx.coroutines.delay
-
-private data class TrailPoint(val x: Float, val y: Float, val lane: Int, val time: Long)
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 internal data class LaneDef(val action: String, val label: String, val num: String, val color: Color)
 
@@ -82,24 +98,18 @@ internal fun yozakuraLanes(): List<LaneDef> {
 /** P4..P9 - the toy's six built-in programs. */
 internal val extraPatterns = listOf("pattern4", "pattern5", "pattern6", "pattern7", "pattern8", "pattern9")
 
-private const val TRAIL_MS = 1400L
-private const val FIRE_THROTTLE_MS = 50L
-
 @Composable
 fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
-    var live by remember { mutableStateOf(false) }
-    var activeLane by remember { mutableStateOf<Int?>(null) }
-    /** Last fired action, kept highlighted until another fire or STOP. Lives
-     *  in the ViewModel so leaving this screen never loses the status. */
+    /** Last fired action, kept highlighted until another fire or STOP. */
     val selected by vm.runningAction.collectAsState()
-    var lastFire by remember { mutableStateOf(0L) }
-    val trail = remember { mutableStateListOf<TrailPoint>() }
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val deviceId by vm.deviceId.collectAsState()
     val catalogReady by Devices.catalogReady.collectAsState()
     val profile = remember(deviceId, catalogReady) { Devices.profile(deviceId) }
     val lanes = yozakuraLanes()
     val scheme = MaterialTheme.colorScheme
+    var menuOpen by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = menuOpen) { menuOpen = false }
 
     // Bluetooth readiness, re-polled while the screen is open (user may flip BT
     // in system settings and come straight back here).
@@ -111,332 +121,424 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
         }
     }
 
-    // Fade ticker: only runs while there is something to fade.
-    LaunchedEffect(live, trail.isNotEmpty()) {
-        while (live || trail.isNotEmpty()) {
-            now = System.currentTimeMillis()
-            trail.removeAll { it.time < now - TRAIL_MS - 200 }
-            delay(50)
-        }
+    val levelActions = remember(deviceId, catalogReady, profile) {
+        bloomLevelActions(deviceId, profile)
     }
 
-    fun laneOf(y: Float, height: Float): Int =
-        (y / (height / 3f)).toInt().coerceIn(0, 2)
-
-    fun fire(action: String, force: Boolean = false) {
-        val t = System.currentTimeMillis()
-        if (!force && t - lastFire < FIRE_THROTTLE_MS) return
-        lastFire = t
+    /** Fire a dial or grid action, taking over from any running pattern. */
+    fun play(action: String) {
+        vm.cancelPatternSilently()
+        if (vm.bloomPlaying.value) vm.stopBloom()
         vm.motorAction(action)
     }
 
     /** Tap on a grid cell: fire it, or tap the lit one again to stop. */
     fun toggle(action: String) {
         if (selected == action) {
-            live = false
-            activeLane = null
-            trail.clear()
+            vm.cancelPatternSilently()
+            if (vm.bloomPlaying.value) vm.stopBloom()
             vm.motorAction("off")
         } else {
-            fire(action, force = true)
+            play(action)
         }
     }
 
-    // The drag card's lanes: the original three speeds on the classic toy,
-    // the top three vibration modes on anything with a bank of them, and
-    // null for devices without three, which simply do not show the card.
-    val boardLanes: List<LaneDef>? = when {
-        deviceId == "lovespouse" -> listOf(
-            LaneDef("v3", "SPEED 3", "3", scheme.primary),
-            LaneDef("v2", "SPEED 2", "2", scheme.secondary),
-            LaneDef("v1", "SPEED 1", "1", scheme.tertiary),
-        )
-        profile != null && profile.isCatalog -> {
-            val bank = profile.groups.firstOrNull { g ->
-                g.actions.count { it.kind == ActionKind.VIBRATION } >= 3
-            }
-            val vib = bank?.actions?.filter { it.kind == ActionKind.VIBRATION }
-            if (vib == null || vib.size < 3) null
-            else listOf(
-                LaneDef(vib[2].id, "SPEED 3", "3", scheme.primary),
-                LaneDef(vib[1].id, "SPEED 2", "2", scheme.secondary),
-                LaneDef(vib[0].id, "SPEED 1", "1", scheme.tertiary),
-            )
-        }
-        else -> yozakuraLanes()
-    }
-
-    /**
-     * The speed card the Room was built around: big readout, three lanes to
-     * drag across, release to stop. Every device type shows it when it has a
-     * bank of vibration modes; the toy's own board keeps the rest below.
-     */
-    @Composable
-    fun LaneBoard(lanes: List<LaneDef>, rootModifier: Modifier, canvasModifier: Modifier) {
-        val shownLane = lanes.indexOfFirst { it.action == selected }.takeIf { it >= 0 }
-        val shownColor = shownLane?.let { lanes[it].color }
-        Column(modifier = Modifier.fillMaxWidth().then(rootModifier)) {
-            SectionLabel("SPEED")
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    shownLane?.let { lanes[it].num } ?: "–",
-                    color = shownColor ?: scheme.muted.copy(alpha = 0.4f),
-                    fontSize = 52.sp, fontWeight = FontWeight.Bold,
-                    lineHeight = 52.sp,
-                )
-                if (shownLane != null) {
-                    Spacer(Modifier.size(10.dp))
-                    Text(
-                        if (live) "running" else "last",
-                        color = scheme.onSurfaceVariant,
-                        fontSize = 12.sp, lineHeight = 16.sp,
-                        modifier = Modifier.padding(bottom = 10.dp),
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Page does not scroll: the dial must never fight a drag gesture. Only
+        // the command log below scrolls, inside its own weighted area.
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            ) {
+                ScreenTitle("The Room", modifier = Modifier.weight(1f))
+                IconButton(onClick = { menuOpen = !menuOpen }) {
+                    BurgerIcon(
+                        open = menuOpen,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.semantics {
+                            contentDescription = if (menuOpen) "Close menu" else "Open menu"
+                        },
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            // Fills whatever vertical space is left, so the page always fits.
-            Box(
-                modifier = canvasModifier
-                    .clip(MaterialTheme.shapes.large)
-                    .background(scheme.surfaceContainer)
-                    .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.large)
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                var lane: Int? = null
-                                live = true
-                                val l0 = laneOf(down.position.y, size.height.toFloat())
-                                lane = l0
-                                activeLane = l0
-                                trail.add(TrailPoint(down.position.x, down.position.y, l0, System.currentTimeMillis()))
-                                fire(lanes[l0].action)
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.first()
-                                    if (!change.pressed) break
-                                    val l = laneOf(change.position.y, size.height.toFloat())
-                                    trail.add(TrailPoint(change.position.x, change.position.y, l, System.currentTimeMillis()))
-                                    if (l != lane) {
-                                        lane = l
-                                        activeLane = l
-                                        fire(lanes[l].action)
-                                    }
-                                }
-                                live = false
-                                activeLane = null
-                                lane = null
-                                fire("off", force = true)
-                            }
-                        }
-                    },
-            ) {
-                val gridColor = scheme.outlineVariant.copy(alpha = 0.6f)
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val laneH = size.height / 3f
-                    // lanes: subtle alternation, highlight the active one
-                    for (i in 0..2) {
-                        val top = i * laneH
-                        when {
-                            activeLane == i -> drawRect(
-                                lanes[i].color.copy(alpha = 0.10f),
-                                Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, laneH)
-                            )
-                            i % 2 == 1 -> drawRect(
-                                Color.White.copy(alpha = 0.025f),
-                                Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, laneH)
-                            )
-                        }
-                        if (i in 1..2) {
-                            drawLine(
-                                gridColor,
-                                Offset(0f, top), Offset(size.width, top),
-                                strokeWidth = 1.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(
-                                    floatArrayOf(8.dp.toPx(), 8.dp.toPx())
-                                ),
-                            )
-                        }
-                    }
 
-                    // trail: one connected, fading stroke through recent points
-                    for (i in 1 until trail.size) {
-                        val a = trail[i - 1]
-                        val b = trail[i]
-                        val age = now - b.time
-                        if (age > TRAIL_MS) continue
-                        val fade = (1f - age / TRAIL_MS).toFloat().coerceIn(0f, 1f)
-                        drawLine(
-                            lanes[b.lane].color.copy(alpha = fade * 0.85f),
-                            Offset(a.x, a.y), Offset(b.x, b.y),
-                            strokeWidth = (3.dp + 6.dp * fade).toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                    }
-
-                    // glowing head at the finger
-                    if (live && trail.isNotEmpty()) {
-                        val last = trail.last()
-                        val headColor = lanes[last.lane].color
-                        drawCircle(headColor.copy(alpha = 0.25f), radius = 16.dp.toPx(),
-                                   center = Offset(last.x, last.y))
-                        drawCircle(headColor.copy(alpha = 0.6f), radius = 9.dp.toPx(),
-                                   center = Offset(last.x, last.y))
-                        drawCircle(Color.White, radius = 4.dp.toPx(),
-                                   center = Offset(last.x, last.y))
-                    }
-                }
-                // lane labels
-                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                    lanes.forEach { lane ->
-                        Text(
-                            lane.label, color = lane.color.copy(alpha = 0.8f),
-                            fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 2.sp,
-                            modifier = Modifier.padding(start = 12.dp, top = 8.dp),
-                        )
-                    }
-                }
-            }
-
-            Text(
-                "Drag across lanes. Release to stop.",
-                color = scheme.muted, fontSize = 12.sp, lineHeight = 16.sp,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-    }
-
-    // Page does not scroll: the canvas must never fight a drag gesture. Only
-    // the command log below scrolls, inside its own weighted area.
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .padding(horizontal = 20.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        ) {
-            ScreenTitle("The Room", modifier = Modifier.weight(1f))
-            IconButton(onClick = { nav.navigate("patterns") }) {
-                Icon(Lucide.ListMusic, contentDescription = "Patterns",
-                     tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            }
-            IconButton(onClick = { nav.navigate("log") }) {
-                Icon(Lucide.History, contentDescription = "Command log",
-                     tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            }
-            StatusChip(
-                label = if (bleReady) "Connected" else "Server",
-                color = if (bleReady) Yozakura.Jade else Yozakura.Lantern,
-                icon = if (bleReady) Lucide.BluetoothConnected else Lucide.Radio,
-            )
-        }
-
-        if (profile != null && profile.isCatalog) {
-            // Catalog devices: the lane card on top, then the profile's own
-            // board scrolling beneath it.
-            boardLanes?.let {
-                LaneBoard(it, Modifier, Modifier.fillMaxWidth().height(200.dp))
+            if (profile != null && profile.isCatalog) {
+                // Catalog devices: the Bloom dial on top, then the profile's
+                // own board scrolling beneath it.
+                BloomRoomCard(
+                    levelActions = levelActions,
+                    selected = selected,
+                    rootModifier = Modifier.height(300.dp),
+                    dialModifier = Modifier.fillMaxWidth().weight(1f),
+                    onAction = ::play,
+                    onOff = { vm.motorAction("off") },
+                )
                 Spacer(Modifier.height(12.dp))
-            }
-            Column(
-                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            ) {
-                CatalogControls(profile = profile, selected = selected, onToggle = ::toggle)
-            }
-        } else if (deviceId == "lovespouse") {
-            // LoveSpouse toys: the lane card on top, mode grid beneath.
-            boardLanes?.let {
-                LaneBoard(it, Modifier, Modifier.fillMaxWidth().height(200.dp))
-                Spacer(Modifier.height(12.dp))
-            }
-            LoveSpouseControls(selected = selected, onToggle = ::toggle)
-        } else {
-            LaneBoard(lanes, Modifier.weight(1f), Modifier.fillMaxWidth().weight(1f))
-
-            Spacer(Modifier.height(14.dp))
-
-            // --------------------------------------------- 3x3 command grid
-            // Row 1: the three speeds (P1–P3). Rows 2–3: built-in programs P4–P9.
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // speeds row
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    lanes.forEach { lane ->
-                        GridButton(
-                            modifier = Modifier.weight(1f),
-                            big = lane.num,
-                            color = lane.color,
-                            selected = selected == lane.action,
-                            onClick = { toggle(lane.action) },
-                            viz = { m ->
-                                WaveformView(
-                                    segs = remember(lane.action) { speedWave(lane.action) },
-                                    progress = null,
-                                    tint = if (selected == lane.action) lane.color else scheme.onSurfaceVariant,
-                                    modifier = m.height(36.dp),
-                                    strokeWidth = 1.6.dp,
-                                )
-                            },
-                        )
-                    }
+                Column(
+                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                ) {
+                    CatalogControls(profile = profile, selected = selected, onToggle = ::toggle)
                 }
-                // patterns 3x2
-                extraPatterns.chunked(3).forEachIndexed { rowIndex, row ->
+            } else if (deviceId == "lovespouse") {
+                // LoveSpouse toys: the Bloom dial on top, mode grid beneath.
+                BloomRoomCard(
+                    levelActions = levelActions,
+                    selected = selected,
+                    rootModifier = Modifier.height(300.dp),
+                    dialModifier = Modifier.fillMaxWidth().weight(1f),
+                    onAction = ::play,
+                    onOff = { vm.motorAction("off") },
+                )
+                Spacer(Modifier.height(12.dp))
+                Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    LoveSpouseControls(selected = selected, onToggle = ::toggle)
+                }
+            } else {
+                BloomRoomCard(
+                    levelActions = levelActions,
+                    selected = selected,
+                    rootModifier = Modifier.weight(1f),
+                    dialModifier = Modifier.fillMaxWidth().weight(1f),
+                    onAction = ::play,
+                    onOff = { vm.motorAction("off") },
+                )
+
+                Spacer(Modifier.height(14.dp))
+
+                // --------------------------------------------- 3x3 command grid
+                // Row 1: the three speeds (P1–P3). Rows 2–3: built-in programs P4–P9.
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEachIndexed { i, p ->
+                        lanes.forEach { lane ->
                             GridButton(
                                 modifier = Modifier.weight(1f),
-                                big = "P${rowIndex * 3 + i + 4}",
-                                color = scheme.secondary,
-                                selected = selected == p,
-                                onClick = { toggle(p) },
+                                big = lane.num,
+                                color = lane.color,
+                                selected = selected == lane.action,
+                                onClick = { toggle(lane.action) },
                                 viz = { m ->
-                                    WaveIcon(
-                                        action = p,
+                                    WaveformView(
+                                        segs = remember(lane.action) { speedWave(lane.action) },
+                                        progress = null,
+                                        tint = if (selected == lane.action) lane.color else scheme.onSurfaceVariant,
                                         modifier = m.height(36.dp),
-                                        tint = if (selected == p) scheme.secondary else scheme.onSurfaceVariant,
+                                        strokeWidth = 1.6.dp,
                                     )
                                 },
                             )
                         }
                     }
+                    // patterns 3x2
+                    extraPatterns.chunked(3).forEachIndexed { rowIndex, row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEachIndexed { i, p ->
+                                GridButton(
+                                    modifier = Modifier.weight(1f),
+                                    big = "P${rowIndex * 3 + i + 4}",
+                                    color = scheme.secondary,
+                                    selected = selected == p,
+                                    onClick = { toggle(p) },
+                                    viz = { m ->
+                                        WaveIcon(
+                                            action = p,
+                                            modifier = m.height(36.dp),
+                                            tint = if (selected == p) scheme.secondary else scheme.onSurfaceVariant,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
+
+            Spacer(Modifier.height(12.dp))
+
+            // --------------------------------------------------------- stop all
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(scheme.error)
+                    .clickable {
+                        vm.stopPattern()
+                        vm.stopBloom()
+                        vm.motorAction("off")
+                    },
+            ) {
+                Icon(
+                    Lucide.CircleStop,
+                    contentDescription = null, tint = scheme.onError,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.size(8.dp))
+                Text("STOP", color = scheme.onError,
+                     fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp, letterSpacing = 1.sp)
+            }
+            Spacer(Modifier.height(8.dp))
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        // ------------------------------------------------------------- stop all
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .background(scheme.error)
-                .clickable {
-                    trail.clear()
-                    live = false
-                    activeLane = null
-                    vm.stopPattern()
-                    vm.motorAction("off")
-                },
+        // Tap outside closes the menu; the scrim sits under the top bar so the
+        // burger can also toggle it shut.
+        AnimatedVisibility(
+            visible = menuOpen,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(120)),
         ) {
-            Icon(
-                Lucide.CircleStop,
-                contentDescription = null, tint = scheme.onError,
-                modifier = Modifier.size(20.dp),
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(top = 58.dp)
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { menuOpen = false },
             )
-            Spacer(Modifier.size(8.dp))
-            Text("STOP", color = scheme.onError,
-                 fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp, letterSpacing = 1.sp)
         }
-        Spacer(Modifier.height(8.dp))
+        AnimatedVisibility(
+            visible = menuOpen,
+            enter = fadeIn(tween(140)) +
+                scaleIn(
+                    initialScale = 0.92f,
+                    transformOrigin = TransformOrigin(1f, 0f),
+                    animationSpec = tween(190, easing = FastOutSlowInEasing),
+                ) +
+                slideInVertically(
+                    initialOffsetY = { -it / 7 },
+                    animationSpec = tween(190, easing = FastOutSlowInEasing),
+                ),
+            exit = fadeOut(tween(110)) +
+                scaleOut(
+                    targetScale = 0.95f,
+                    transformOrigin = TransformOrigin(1f, 0f),
+                    animationSpec = tween(140, easing = FastOutSlowInEasing),
+                ),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 56.dp, end = 12.dp),
+        ) {
+            RoomMenuPanel(
+                bleReady = bleReady,
+                onDraw = { menuOpen = false; nav.navigate("draw") },
+                onPatterns = { menuOpen = false; nav.navigate("patterns") },
+                onLog = { menuOpen = false; nav.navigate("log") },
+            )
+        }
+    }
+}
+
+/** Animated three-line burger that folds into an X. */
+@Composable
+private fun BurgerIcon(open: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    val p by animateFloatAsState(
+        targetValue = if (open) 1f else 0f,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "burger",
+    )
+    Canvas(modifier = modifier.size(22.dp)) {
+        val px = 1.dp.toPx()
+        val stroke = 2f * px
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val half = size.width * 0.36f
+        val gap = size.height * 0.27f
+        val topY = cy - gap * (1f - p)
+        val botY = cy + gap * (1f - p)
+        val angle = (PI / 4.0 * p).toFloat()
+        val c = cos(angle)
+        val s = sin(angle)
+        drawLine(
+            tint,
+            Offset(cx - c * half, topY - s * half),
+            Offset(cx + c * half, topY + s * half),
+            strokeWidth = stroke, cap = StrokeCap.Round,
+        )
+        drawLine(
+            tint,
+            Offset(cx - c * half, botY + s * half),
+            Offset(cx + c * half, botY - s * half),
+            strokeWidth = stroke, cap = StrokeCap.Round,
+        )
+        if (p < 0.98f) {
+            drawLine(
+                tint.copy(alpha = (1f - p).coerceIn(0f, 1f)),
+                Offset(cx - half, cy), Offset(cx + half, cy),
+                strokeWidth = stroke, cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RoomMenuPanel(
+    bleReady: Boolean,
+    onDraw: () -> Unit,
+    onPatterns: () -> Unit,
+    onLog: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = Modifier
+            .width(232.dp)
+            .clip(shape)
+            .background(scheme.surfaceContainerHigh)
+            .border(1.dp, scheme.outlineVariant, shape)
+            .padding(vertical = 8.dp),
+    ) {
+        SectionLabel(
+            "GAMES",
+            modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 4.dp),
+        )
+        MenuRow(icon = Lucide.PenLine, label = "Draw", highlight = true, onClick = onDraw)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .height(1.dp)
+                .background(scheme.outlineVariant),
+        )
+        MenuRow(icon = Lucide.ListMusic, label = "Patterns", onClick = onPatterns)
+        MenuRow(icon = Lucide.History, label = "Command log", onClick = onLog)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .height(1.dp)
+                .background(scheme.outlineVariant),
+        )
+        StatusChip(
+            label = if (bleReady) "Connected" else "Server",
+            color = if (bleReady) Yozakura.Jade else Yozakura.Lantern,
+            icon = if (bleReady) Lucide.BluetoothConnected else Lucide.Radio,
+            modifier = Modifier.padding(start = 14.dp, top = 2.dp, bottom = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun MenuRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    highlight: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (highlight) scheme.primary else scheme.onSurfaceVariant,
+            modifier = Modifier.size(17.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            label,
+            color = scheme.onSurface,
+            fontSize = 14.sp, lineHeight = 19.sp,
+            fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Medium,
+        )
+    }
+}
+
+/**
+ * The Room's inline Bloom card: readout, freehand speed dial and a hint. Drag
+ * on the dial to pick levels live; release to stop.
+ */
+@Composable
+private fun BloomRoomCard(
+    levelActions: List<String>,
+    selected: String?,
+    rootModifier: Modifier,
+    dialModifier: Modifier,
+    onAction: (String) -> Unit,
+    onOff: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val draftRaw = remember { mutableStateListOf<Float>() }
+    var drawing by remember { mutableStateOf(false) }
+    var liveLevel by remember { mutableStateOf<Int?>(null) }
+    val enabled = levelActions.isNotEmpty()
+
+    val fromSelection = selected?.let { s ->
+        levelActions.indexOf(s).takeIf { it >= 0 }?.plus(1)
+    }
+    val shownLevel = liveLevel ?: fromSelection
+
+    Column(modifier = Modifier.fillMaxWidth().then(rootModifier)) {
+        SectionLabel("BLOOM")
+        BloomReadout(
+            level = shownLevel,
+            pill = shownLevel?.let { if (drawing) "running" else "last" },
+        )
+        Spacer(Modifier.height(6.dp))
+        BloomCardBox(modifier = dialModifier) {
+            BloomDial(
+                pattern = null,
+                draft = draftRaw,
+                head = { 0f },
+                activeLevel = liveLevel,
+                showPlayhead = false,
+                modifier = Modifier.fillMaxSize(),
+                onStart = { x, y, radius ->
+                    if (enabled) {
+                        draftRaw.clear()
+                        draftRaw.add(x)
+                        draftRaw.add(y)
+                        drawing = true
+                        val lvl = bloomLevelFor(radius)
+                        liveLevel = lvl
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onAction(levelActions[(lvl - 1).coerceIn(0, levelActions.lastIndex)])
+                    }
+                },
+                onMove = { x, y, radius ->
+                    if (enabled && drawing) {
+                        draftRaw.add(x)
+                        draftRaw.add(y)
+                        val lvl = bloomLevelFor(radius)
+                        if (lvl != liveLevel) {
+                            liveLevel = lvl
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onAction(levelActions[(lvl - 1).coerceIn(0, levelActions.lastIndex)])
+                        }
+                    }
+                },
+                onEnd = {
+                    if (drawing) {
+                        drawing = false
+                        liveLevel = null
+                        draftRaw.clear()
+                        onOff()
+                    }
+                },
+            )
+        }
+        Text(
+            if (enabled) "Drag on the dial. Farther from the center is stronger."
+            else "No vibration modes to draw for this toy.",
+            color = scheme.muted, fontSize = 12.sp, lineHeight = 16.sp,
+            modifier = Modifier.padding(top = 8.dp),
+        )
     }
 }
 

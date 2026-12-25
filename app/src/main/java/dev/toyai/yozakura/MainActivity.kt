@@ -51,6 +51,7 @@ import dev.toyai.yozakura.ui.ChatListScreen
 import dev.toyai.yozakura.ui.ChatScreen
 import dev.toyai.yozakura.ui.ChatViewModel
 import dev.toyai.yozakura.ui.DashboardScreen
+import dev.toyai.yozakura.ui.DrawScreen
 import dev.toyai.yozakura.ui.FriendChatScreen
 import dev.toyai.yozakura.ui.FriendsScreen
 import dev.toyai.yozakura.ui.FriendsViewModel
@@ -207,17 +208,10 @@ fun YozakuraApp(vm: ChatViewModel) {
             NavHost(
                 navController = nav,
                 startDestination = if (vm.settings.onboarded) "root" else "onboarding",
-                // Opaque while a detail screen is up, because the pager sits
-                // underneath and those screens paint their own bands but not
-                // a full backdrop. Transparent at the empty root so the pager
-                // stays visible, and on pop the leaving screen slides away
-                // over the pager coming back into view.
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        if (onOverlay) MaterialTheme.colorScheme.background
-                        else Color.Transparent
-                    ),
+                // Each detail screen brings its own opaque backdrop, so on pop
+                // the leaving screen slides away still fully painted instead of
+                // losing its background over the pager.
+                modifier = Modifier.fillMaxSize(),
                 // Detail pages push in from the right over the pager and
                 // leave the same way; the pager underneath never moves.
                 enterTransition = {
@@ -230,22 +224,43 @@ fun YozakuraApp(vm: ChatViewModel) {
                 },
             ) {
                 composable("root") {}
-                composable("onboarding") { OnboardingScreen(nav, vm) }
+                composable("onboarding") { OverlayBackdrop { OnboardingScreen(nav, vm) } }
                 composable("chat/{chatId}") { entry ->
-                    ChatScreen(nav, vm, entry.arguments?.getString("chatId") ?: "")
+                    OverlayBackdrop {
+                        ChatScreen(nav, vm, entry.arguments?.getString("chatId") ?: "")
+                    }
                 }
                 composable("friend/{friendId}") { entry ->
-                    FriendChatScreen(nav, fvm, entry.arguments?.getString("friendId") ?: "")
+                    OverlayBackdrop {
+                        FriendChatScreen(nav, fvm, entry.arguments?.getString("friendId") ?: "")
+                    }
                 }
                 composable("call/{friendId}") { entry ->
-                    CallScreen(nav, fvm, entry.arguments?.getString("friendId") ?: "")
+                    OverlayBackdrop {
+                        CallScreen(nav, fvm, entry.arguments?.getString("friendId") ?: "")
+                    }
                 }
-                composable("log") { LogScreen(nav, vm) }
-                composable("patterns") { PatternsScreen(nav, vm) }
+                composable("log") { OverlayBackdrop { LogScreen(nav, vm) } }
+                composable("patterns") { OverlayBackdrop { PatternsScreen(nav, vm) } }
+                composable("draw") { OverlayBackdrop { DrawScreen(nav, vm) } }
                 composable("playback/{patternId}") { entry ->
-                    PlaybackScreen(nav, vm, entry.arguments?.getString("patternId") ?: "")
+                    OverlayBackdrop {
+                        PlaybackScreen(nav, vm, entry.arguments?.getString("patternId") ?: "")
+                    }
                 }
             }
         }
+    }
+}
+
+/** Opaque full-screen backdrop for every overlay destination. */
+@Composable
+private fun OverlayBackdrop(content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        content()
     }
 }

@@ -4,6 +4,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.toyai.yozakura.data.ApiClient
 import dev.toyai.yozakura.data.AppSettings
+import dev.toyai.yozakura.data.BloomLibrary
+import dev.toyai.yozakura.data.BloomPattern
+import dev.toyai.yozakura.data.bloomLevelFor
+import dev.toyai.yozakura.data.bloomRadiusAt
 import dev.toyai.yozakura.data.CharacterInfo
 import dev.toyai.yozakura.data.Characters
 import dev.toyai.yozakura.data.ChatInfo
@@ -40,6 +44,19 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     val settings = AppSettings(app)
     private val api get() = ServiceLocator.api
     val patterns = PatternLibrary(app)
+    val blooms = BloomLibrary(app)
+
+    /** Patterns the user drew on the Bloom dial, newest first. */
+    val recordedBlooms = MutableStateFlow<List<BloomPattern>>(emptyList())
+    val bloomPlaying = MutableStateFlow(false)
+    val bloomPattern = MutableStateFlow<BloomPattern?>(null)
+    /** Position 0..1 along the playing loop, for the dial playhead. */
+    val bloomHead = MutableStateFlow(0f)
+    /** Speed level 1..3 under the playhead (or the finger while drawing). */
+    val bloomLevel = MutableStateFlow<Int?>(null)
+
+    private var bloomJob: Job? = null
+    private var bloomRun = 0L
 
     /** Direct-mode chat persistence; server mode ignores it entirely. */
     private val store = LocalChatStore(app)
@@ -212,6 +229,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         toyTransport.value = settings.toyTransport
         favoriteDevices.value = settings.favoriteDevices
         recentDevices.value = settings.recentDevices
+        recordedBlooms.value = blooms.all()
         dev.toyai.yozakura.data.ToyBle.lovespousePrefix = settings.lovespousePrefix
         // Parse the bundled device catalog once so catalog ids resolve anywhere.
         viewModelScope.launch {
@@ -756,14 +774,19 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Cancel a running pattern without sending "off", for a replacement action. */
-    private fun cancelPatternForReplace() {
+    /** Cancel a running AI pattern without sending "off", for a replacement action. */
+    internal fun cancelPatternForReplace() {
         patternRun++
         patternJob?.cancel()
         patternJob = null
         playingPatternId.value = null
         patternSchedule.value = null
         patternHead.value = 0f
+    }
+
+    /** Let a dial stroke take over from a running AI pattern without a race. */
+    fun cancelPatternSilently() {
+        if (playingPatternId.value != null) cancelPatternForReplace()
     }
 
     /** Tap one of the floating card's built-in quick controls. */
@@ -821,5 +844,91 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         if (playingPatternId.value == id) stopPattern()
         patterns.delete(id)
         refreshPatterns()
+    }
+
+    // ---------------------------------------------------------- Bloom dial
+    fun refreshBlooms() {
+        recordedBlooms.value = blooms.all()
+    }
+
+    /** Save a drawn loop; the next default name is "Pattern N". */
+    fun recordBloom(p: BloomPattern) {
+        blooms.save(p)
+        refreshBlooms()
+    }
+
+    fun deleteBloom(id: String) {
+        if (bloomPattern.value?.id == id) stopBloom()
+        blooms.delete(id)
+        refreshBlooms()
+    }
+
+    fun nextBloomName(): String {
+        val max = recordedBlooms.value.mapNotNull {
+            Regex("^Pattern (\\d+)$").find(it.name)?.groupValues?.get(1)?.toIntOrNull()
+        }.maxOrNull() ?: 0
+        return "Pattern ${max + 1}"
+    }
+
+    /**
+     * Play a drawn loop around the dial on repeat until [stopBloom]. Progress
+     * through the trail decides the radius, and the radius picks the speed
+     * level; the toy is only sent a new command when the level changes.
+     */
+    fun playBloom(
+        p: BloomPattern,
+        levelActions: List<String>,
+        fromT: Float = 0f,
+    ) {
+        if (levelActions.isEmpty()) return
+        if (playingPatternId.value != null) cancelPatternForReplace()
+        if (bloomPlaying.value) {
+            // Replace without flashing the motor off between loops.
+            bloomRun++
+            bloomJob?.cancel()
+            bloomJob = null
+        }
+        val token = ++bloomRun
+        val dur = p.durationMs.coerceAtLeast(500L)
+        bloomPattern.value = p
+        bloomPlaying.value = true
+        bloomHead.value = fromT.coerceIn(0f, 1f)
+        bloomJob = viewModelScope.launch {
+            var posMs = fromT.coerceIn(0f, 1f) * dur
+            var lastLevel = -1
+            try {
+                while (isActive) {
+                    val t = (posMs / dur).coerceIn(0f, 0.9999f)
+                    bloomHead.value = t
+                    val lvl = bloomLevelFor(bloomRadiusAt(p.points, t))
+                    bloomLevel.value = lvl
+                    if (lvl != lastLevel) {
+                        lastLevel = lvl
+                        motorAction(levelActions[(lvl - 1).coerceIn(0, levelActions.lastIndex)])
+                    }
+                    delay(40L)
+                    posMs += 40L
+                    if (posMs >= dur) posMs %= dur
+                }
+            } finally {
+                if (bloomRun == token) {
+                    bloomPlaying.value = false
+                    bloomLevel.value = null
+                    bloomHead.value = 0f
+                    withContext(NonCancellable) { motorAction("off") }
+                }
+            }
+        }
+    }
+
+    fun stopBloom() {
+        val wasActive = bloomPlaying.value
+        bloomRun++
+        bloomJob?.cancel()
+        bloomJob = null
+        bloomPlaying.value = false
+        bloomLevel.value = null
+        bloomHead.value = 0f
+        if (wasActive) motorAction("off")
     }
 }
