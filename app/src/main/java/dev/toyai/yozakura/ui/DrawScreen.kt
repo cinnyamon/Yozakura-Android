@@ -153,7 +153,7 @@ fun DrawScreen(nav: NavHostController, vm: ChatViewModel) {
         }
 
         Text(
-            "Draw with your finger. Farther from the center is stronger.",
+            "Draw with your finger.",
             color = scheme.onSurfaceVariant,
             fontSize = 12.5.sp,
             lineHeight = 19.sp,
@@ -326,18 +326,7 @@ fun DrawScreen(nav: NavHostController, vm: ChatViewModel) {
         }
 
         if (recorded.isNotEmpty()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-            ) {
-                BloomCategoryLabel("RECORDED")
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "Hold to delete",
-                    color = scheme.muted,
-                    fontSize = 10.sp, lineHeight = 14.sp,
-                )
-            }
+            BloomCategoryLabel("RECORDED", Modifier.padding(top = 10.dp))
             BloomSavedRow(
                 items = recorded,
                 currentId = current?.id,
