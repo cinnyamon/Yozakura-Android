@@ -464,7 +464,7 @@ private fun MenuRow(
  * on the dial to pick levels live; release to stop.
  */
 @Composable
-private fun BloomRoomCard(
+internal fun BloomRoomCard(
     levelActions: List<String>,
     selected: String?,
     rootModifier: Modifier,

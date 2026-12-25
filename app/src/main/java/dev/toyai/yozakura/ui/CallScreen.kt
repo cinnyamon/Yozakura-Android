@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -79,6 +80,11 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
+    // Newest message id we have seen, and whether a message landed while the
+    // Toys tab was up: that waits for a dot on the Chat tab.
+    var seenId by remember(peerId) { mutableStateOf(0L) }
+    var chatDot by remember(peerId) { mutableStateOf(false) }
+
     val friend = friends.firstOrNull { it.id == peerId }
 
     // Arrived without the thread open (call answered from the friends list):
@@ -92,8 +98,11 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
         if (activeCall == null) nav.popBackStack()
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    LaunchedEffect(messages) {
+        val last = messages.lastOrNull() ?: return@LaunchedEffect
+        if (last.id <= seenId) return@LaunchedEffect
+        seenId = last.id
+        if (last.from != vm.me.value?.id && tab != 0) chatDot = true
     }
 
     LaunchedEffect(toyAck) {
@@ -177,21 +186,38 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
                     .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                CallTab("Chat", selected = tab == 0, modifier = Modifier.weight(1f)) { tab = 0 }
+                CallTab(
+                    "Chat", selected = tab == 0, dot = chatDot,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    tab = 0
+                    chatDot = false
+                }
                 CallTab("Toys", selected = tab == 1, modifier = Modifier.weight(1f)) { tab = 1 }
             }
             Spacer(Modifier.height(10.dp))
 
             if (tab == 0) {
                 // --------------------------------------------------------- chat
-                LazyColumn(
-                    state = listState,
+                BoxWithConstraints(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 8.dp),
                 ) {
-                    items(messages, key = { it.id }) { msg ->
-                        MessageBubble(msg = msg, mine = msg.from == vm.me.value?.id)
+                    ChatStickToBottom(
+                        listState = listState,
+                        itemCount = messages.size,
+                        availableHeight = maxHeight.value,
+                        // A fresh Chat tab always opens on the newest message.
+                        screenKey = peerId to tab,
+                    )
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                    ) {
+                        items(messages, key = { it.id }) { msg ->
+                            MessageBubble(msg = msg, mine = msg.from == vm.me.value?.id)
+                        }
                     }
                 }
             } else {
@@ -211,6 +237,7 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
                     }
                     FriendToyBoards(
                         vm = vm,
+                        deviceId = friend?.device ?: "classic",
                         kind = if (friend?.device == "lovespouse") "lovespouse" else "classic",
                         profile = friendProfile,
                         toyAck = toyAck,
@@ -240,7 +267,13 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
 }
 
 @Composable
-private fun CallTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun CallTab(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier,
+    dot: Boolean = false,
+    onClick: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     Box(
         modifier
@@ -256,17 +289,29 @@ private fun CallTab(label: String, selected: Boolean, modifier: Modifier, onClic
             fontSize = 13.sp, lineHeight = 18.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
+        if (dot) {
+            // A message arrived while this tab was away.
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 5.dp, end = 10.dp)
+                    .size(7.dp)
+                    .background(scheme.primary, CircleShape),
+            )
+        }
     }
 }
 
 /**
- * The friend's toy board: same shapes as the local dashboard, but every
- * command goes through the relay. Classic gets the three-lane drag canvas
- * plus the 3x3 grid; LoveSpouse gets its mode grid.
+ * The friend's toy board: the same controls The Room gives you at home, aimed
+ * at their phone over the relay. Bloom dial on top, then their device's own
+ * board (catalog grid, the classic lanes and 3x3, or the LoveSpouse modes),
+ * then STOP. Every command travels through the relay.
  */
 @Composable
 private fun FriendToyBoards(
     vm: FriendsViewModel,
+    deviceId: String,
     kind: String,
     toyAck: String?,
     profile: dev.toyai.yozakura.data.DeviceProfile? = null,
@@ -279,6 +324,9 @@ private fun FriendToyBoards(
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val lanes = yozakuraLanes()
     val scheme = MaterialTheme.colorScheme
+    val levelActions = remember(deviceId, profile) {
+        bloomLevelActions(deviceId, profile)
+    }
 
     // Fade ticker: only runs while there is something to fade.
     LaunchedEffect(live, trail.isNotEmpty()) {
@@ -317,6 +365,19 @@ private fun FriendToyBoards(
         "ok" -> Yozakura.Jade
         "fail" -> scheme.error
         else -> scheme.muted
+    }
+
+    if (levelActions.isNotEmpty()) {
+        // The Room's freehand dial, driving their toy through the relay.
+        BloomRoomCard(
+            levelActions = levelActions,
+            selected = selected,
+            rootModifier = Modifier.fillMaxWidth(),
+            dialModifier = Modifier.fillMaxWidth().height(200.dp),
+            onAction = { action -> fire(action) },
+            onOff = { vm.sendToyCommand("off") },
+        )
+        Spacer(Modifier.height(14.dp))
     }
 
     if (profile != null) {
