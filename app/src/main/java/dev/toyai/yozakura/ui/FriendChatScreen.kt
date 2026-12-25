@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -61,6 +63,7 @@ import com.composables.icons.lucide.Send
 import dev.toyai.yozakura.R
 import dev.toyai.yozakura.data.Devices
 import dev.toyai.yozakura.data.RelayMessage
+import kotlinx.coroutines.delay
 
 /**
  * One-on-one chat with a friend. The phone icon starts a call; picking up
@@ -99,9 +102,6 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
             kotlinx.coroutines.delay(1500)
             vm.clearToyAck()
         }
-    }
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -207,46 +207,56 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
             }
         }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 12.dp),
+        BoxWithConstraints(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            if (messages.isEmpty()) {
-                item {
-                    Column(
-                        Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            Modifier.size(56.dp)
-                                .background(scheme.surfaceContainerHigh, CircleShape),
-                            contentAlignment = Alignment.Center,
+            ChatStickToBottom(
+                listState = listState,
+                itemCount = messages.size,
+                availableHeight = maxHeight.value,
+                screenKey = friendId,
+            )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 12.dp),
+            ) {
+                if (messages.isEmpty()) {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Image(
-                                painter = painterResource(R.drawable.ic_sakura_mark),
-                                contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                            Box(
+                                Modifier.size(56.dp)
+                                    .background(scheme.surfaceContainerHigh, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_sakura_mark),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                "No messages yet",
+                                color = scheme.onSurface, fontSize = 17.sp, lineHeight = 23.sp,
+                                fontFamily = FontFamily.Serif,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Say hello to ${friend.username}.",
+                                color = scheme.muted, fontSize = 12.5.sp, lineHeight = 17.sp,
+                                textAlign = TextAlign.Center,
                             )
                         }
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "No messages yet",
-                            color = scheme.onSurface, fontSize = 17.sp, lineHeight = 23.sp,
-                            fontFamily = FontFamily.Serif,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Say hello to ${friend.username}.",
-                            color = scheme.muted, fontSize = 12.5.sp, lineHeight = 17.sp,
-                            textAlign = TextAlign.Center,
-                        )
                     }
                 }
-            }
-            items(messages, key = { it.id }) { msg ->
-                MessageBubble(msg = msg, mine = msg.from == vm.me.value?.id)
+                items(messages, key = { it.id }) { msg ->
+                    MessageBubble(msg = msg, mine = msg.from == vm.me.value?.id)
+                }
             }
         }
 
@@ -298,6 +308,43 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
                 }
             },
         )
+    }
+}
+
+/**
+ * Keeps a chat list pinned to its newest message. It scrolls once when the
+ * list first opens, keeps following while the reader is already near the
+ * bottom, and always falls back to the bottom when the keyboard shrinks the
+ * list: without that last one the newest messages slide out of view above the
+ * keyboard and the reader types above them.
+ *
+ * [availableHeight] is the list's current height in dp, read from the
+ * surrounding BoxWithConstraints, so a shrinking height means the keyboard
+ * just opened.
+ */
+@Composable
+internal fun ChatStickToBottom(
+    listState: LazyListState,
+    itemCount: Int,
+    availableHeight: Float,
+    refreshKey: Any? = Unit,
+    screenKey: Any? = Unit,
+) {
+    var opened by remember(screenKey) { mutableStateOf(false) }
+    var previousHeight by remember(screenKey) { mutableStateOf(0f) }
+    LaunchedEffect(screenKey, refreshKey, itemCount, availableHeight) {
+        // Wait for the first layout: before it there is nothing to scroll to.
+        while (listState.layoutInfo.visibleItemsInfo.isEmpty()) delay(16)
+        if (itemCount == 0) return@LaunchedEffect
+        val last = itemCount - 1
+        val nearBottom =
+            listState.layoutInfo.visibleItemsInfo.last().index >= last - 2
+        val keyboardOpened = availableHeight > 0f && availableHeight < previousHeight
+        previousHeight = availableHeight
+        if (!opened || nearBottom || keyboardOpened) {
+            listState.scrollToItem(last)
+            opened = true
+        }
     }
 }
 

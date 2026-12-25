@@ -2,6 +2,7 @@ package dev.toyai.yozakura.ui
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -11,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -29,7 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 
 import androidx.compose.foundation.shape.CircleShape
@@ -41,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -62,7 +64,6 @@ import com.composables.icons.lucide.CircleStop
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Zap
 import dev.toyai.yozakura.data.Message
-import kotlinx.coroutines.delay
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -95,27 +96,9 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
     // Copy on each bump so LazyColumn sees fresh contents, not a mutated list.
     val messages = remember(chatId, version) { vm.messagesOf(chatId).toList() }
     val listState = rememberLazyListState()
-
-    // The reply box that waits for the AI: typing dots while a turn streams,
-    // the turn's error once it fails.
-    val showPending = streaming == chatId || turnError != null
-
-    // Stick to the bottom as content arrives. On first open, force-scroll once
-    // (waiting for layout); afterwards only follow if the reader is already
-    // near the bottom, so scrolling back through history isn't fought.
-    var initialScrollDone by remember(chatId) { mutableStateOf(false) }
-    LaunchedEffect(chatId, version, showPending) {
-        while (listState.layoutInfo.visibleItemsInfo.isEmpty()) delay(16)
-        if (messages.isEmpty()) return@LaunchedEffect
-        // The pending reply box sits one slot past the last message.
-        val lastIndex = messages.lastIndex + if (showPending) 1 else 0
-        val lastVisible = listState.layoutInfo.visibleItemsInfo.last().index
-        val nearBottom = lastVisible >= lastIndex - 2
-        if (!initialScrollDone || nearBottom) {
-            listState.scrollToItem(lastIndex)
-            initialScrollDone = true
-        }
-    }
+    // A turn that died on a tool call ends on a card, not on a reply box, so
+    // its failure still needs the character's own box to land in.
+    val orphanError = turnError?.takeIf { messages.lastOrNull()?.role != "assistant" }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // header: paints behind the status bar
@@ -165,38 +148,68 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
         }
 
         // messages
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(vertical = 16.dp),
+        BoxWithConstraints(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            items(messages) { msg ->
-                when (msg.role) {
-                    "user" -> UserBubble(msg.content)
-                    "assistant" -> AssistantBubble(msg.content, chat?.character?.name ?: "AI",
-                                                   chat?.character?.id ?: "", chat?.character?.avatar,
-                                                   vm.avatarResFor(chat?.character?.id ?: ""))
-                    else -> {
-                        // The playhead only belongs to the tool card whose
-                        // exact args are the pattern running right now.
-                        val key = msg.args?.trim()
-                        val playhead = if (msg.name == "motor_pattern" &&
-                            playingPatternId != null && key != null && key == aiPatternKey
-                        ) patternHead else null
-                        ToolBubble(msg, deviceProfile, playhead = playhead)
+            // The list shrinks under the keyboard, which would slide the newest
+            // messages out of view; this keeps the reader at the bottom.
+            ChatStickToBottom(
+                listState = listState,
+                itemCount = messages.size,
+                availableHeight = maxHeight.value,
+                refreshKey = version,
+                screenKey = chatId,
+            )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(vertical = 16.dp),
+            ) {
+                itemsIndexed(messages) { index, msg ->
+                    val last = index == messages.lastIndex
+                    when (msg.role) {
+                        "user" -> UserBubble(msg.content)
+                        "assistant" -> {
+                            // Only the trailing bubble of a live turn waits:
+                            // the dots sit inside it and hand over to the words.
+                            val waiting =
+                                last && streaming == chatId && msg.content.isBlank()
+                            if (msg.content.isNotBlank() || waiting ||
+                                (last && turnError != null)
+                            ) {
+                                AssistantBubble(
+                                    text = msg.content,
+                                    name = chat?.character?.name ?: "AI",
+                                    characterId = chat?.character?.id ?: "",
+                                    avatar = chat?.character?.avatar,
+                                    avatarRes = vm.avatarResFor(chat?.character?.id ?: ""),
+                                    pending = waiting,
+                                    failure = if (last) turnError else null,
+                                )
+                            }
+                        }
+                        else -> {
+                            // The playhead only belongs to the tool card whose
+                            // exact args are the pattern running right now.
+                            val key = msg.args?.trim()
+                            val playhead = if (msg.name == "motor_pattern" &&
+                                playingPatternId != null && key != null && key == aiPatternKey
+                            ) patternHead else null
+                            ToolBubble(msg, deviceProfile, playhead = playhead)
+                        }
                     }
                 }
-            }
-            if (showPending) {
-                item {
-                    PendingBubble(
-                        name = chat?.character?.name ?: "AI",
-                        characterId = chat?.character?.id ?: "",
-                        avatar = chat?.character?.avatar,
-                        avatarRes = vm.avatarResFor(chat?.character?.id ?: ""),
-                        failure = turnError,
-                    )
+                if (orphanError != null) {
+                    item {
+                        PendingBubble(
+                            name = chat?.character?.name ?: "AI",
+                            characterId = chat?.character?.id ?: "",
+                            avatar = chat?.character?.avatar,
+                            avatarRes = vm.avatarResFor(chat?.character?.id ?: ""),
+                            failure = orphanError,
+                        )
+                    }
                 }
             }
         }
@@ -285,9 +298,23 @@ private fun UserBubble(text: String) {
     }
 }
 
+/**
+ * The character's reply box. [pending] is true while its turn is still being
+ * written and it has no words yet: three dots pulse inside this same bubble,
+ * then fade out as the first token lands, so the reply never jumps from a
+ * separate waiting message into a new one. [failure] replaces the dots with
+ * why the turn did not come back.
+ */
 @Composable
-private fun AssistantBubble(text: String, name: String, characterId: String,
-                            avatar: String? = null, avatarRes: Int? = null) {
+private fun AssistantBubble(
+    text: String,
+    name: String,
+    characterId: String,
+    avatar: String? = null,
+    avatarRes: Int? = null,
+    pending: Boolean = false,
+    failure: String? = null,
+) {
     Row(modifier = Modifier.fillMaxWidth()) {
         CharacterAvatar(name, characterAccent(characterId), size = 30, ring = true,
                         avatar = avatar, avatarRes = avatarRes)
@@ -309,20 +336,50 @@ private fun AssistantBubble(text: String, name: String, characterId: String,
                     .padding(horizontal = 15.dp, vertical = 11.dp),
             ) {
                 val content = MaterialTheme.colorScheme.onSecondaryContainer
-                Text(
-                    richText(text, content),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = content,
+                val waiting = pending && failure == null
+                val dotsAlpha by animateFloatAsState(
+                    targetValue = if (waiting) 1f else 0f,
+                    animationSpec = tween(240),
+                    label = "dots",
                 )
+                val hasText = text.isNotBlank()
+                Column {
+                    if (hasText) {
+                        Text(
+                            richText(text, content),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = content,
+                        )
+                    }
+                    if (failure != null) {
+                        if (hasText) Spacer(Modifier.height(6.dp))
+                        Text(
+                            failure,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (dotsAlpha > 0.01f) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .alpha(dotsAlpha)
+                                .padding(top = if (hasText || failure != null) 8.dp else 0.dp),
+                        ) {
+                            TypingDots(content)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 /**
- * The character's reply box while the AI works: three dots pulsing in
- * sequence, or the turn's error once it failed. Same shell as an assistant
- * bubble, so the conversation reads as one continuous thread.
+ * The character's reply box for a turn that failed on something other than
+ * its own words (a tool card was the last thing written): three dots give way
+ * to the error, in the same shell as an assistant bubble, so the conversation
+ * reads as one continuous thread.
  */
 @Composable
 private fun PendingBubble(

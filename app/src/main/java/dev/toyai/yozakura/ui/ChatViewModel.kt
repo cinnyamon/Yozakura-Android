@@ -337,9 +337,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ send
     /** Per-turn stream state, shared by both modes' event handlers. */
-    private class Turn {
-        var openAssistant = false   // true while a text bubble is still being filled
-    }
+    private class Turn(var openAssistant: Boolean = false)
 
     fun send(chatId: String, text: String) {
         if (text.isBlank() || streamingChat.value != null) return
@@ -348,13 +346,23 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         if (turnError.value?.first == chatId) turnError.value = null
         val list = messagesByChat.getOrPut(chatId) { mutableListOf() }
         list.add(Message(role = "user", content = text))
+        // The reply box the AI is about to fill. It waits here showing typing
+        // dots, so the dots and the streamed words live in one bubble instead
+        // of the dots being a message of their own.
+        list.add(Message(role = "assistant", content = ""))
         bumped
 
         streamingChat.value = chatId
-        val turn = Turn()
+        val turn = Turn(openAssistant = true)
         val handler: (JsonObject) -> Unit = { event -> handleStreamEvent(list, turn, event) }
         val done: (String?) -> Unit = { failure ->
             streamingChat.value = null
+            if (failure == null) {
+                // A turn that never wrote a word (a bare tool call, or a stop)
+                // must not leave its empty reply box behind.
+                list.removeAll { it.role == "assistant" && it.content.isBlank() }
+                bumped
+            }
             // Refresh first, but never let the refresh's error-clearing wipe
             // a turn failure: the user must see why nothing came back.
             refreshChats(clearError = failure == null)
