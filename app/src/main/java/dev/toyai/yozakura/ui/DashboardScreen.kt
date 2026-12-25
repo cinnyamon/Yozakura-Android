@@ -142,78 +142,62 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
         }
     }
 
-    val shownLane = lanes.indexOfFirst { it.action == selected }.takeIf { it >= 0 }
-    val shownColor = shownLane?.let { lanes[it].color }
-
-    // Page does not scroll: the canvas must never fight a drag gesture. Only
-    // the command log below scrolls, inside its own weighted area.
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .padding(horizontal = 20.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        ) {
-            ScreenTitle("The Room", modifier = Modifier.weight(1f))
-            IconButton(onClick = { nav.navigate("patterns") }) {
-                Icon(Lucide.ListMusic, contentDescription = "Patterns",
-                     tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+    // The drag card's lanes: the original three speeds on the classic toy,
+    // the top three vibration modes on anything with a bank of them, and
+    // null for devices without three, which simply do not show the card.
+    val boardLanes: List<LaneDef>? = when {
+        deviceId == "lovespouse" -> listOf(
+            LaneDef("v3", "SPEED 3", "3", scheme.primary),
+            LaneDef("v2", "SPEED 2", "2", scheme.secondary),
+            LaneDef("v1", "SPEED 1", "1", scheme.tertiary),
+        )
+        profile != null && profile.isCatalog -> {
+            val bank = profile.groups.firstOrNull { g ->
+                g.actions.count { it.kind == ActionKind.VIBRATION } >= 3
             }
-            IconButton(onClick = { nav.navigate("log") }) {
-                Icon(Lucide.History, contentDescription = "Command log",
-                     tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            }
-            StatusChip(
-                label = if (bleReady) "Connected" else "Server",
-                color = if (bleReady) Yozakura.Jade else Yozakura.Lantern,
-                icon = if (bleReady) Lucide.BluetoothConnected else Lucide.Radio,
+            val vib = bank?.actions?.filter { it.kind == ActionKind.VIBRATION }
+            if (vib == null || vib.size < 3) null
+            else listOf(
+                LaneDef(vib[2].id, "SPEED 3", "3", scheme.primary),
+                LaneDef(vib[1].id, "SPEED 2", "2", scheme.secondary),
+                LaneDef(vib[0].id, "SPEED 1", "1", scheme.tertiary),
             )
         }
+        else -> yozakuraLanes()
+    }
 
-        if (profile != null && profile.isCatalog) {
-            // Catalog devices: one scrollable board built from the profile.
-            Column(
-                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            ) {
-                CatalogControls(profile = profile, selected = selected, onToggle = ::toggle)
-            }
-        } else if (deviceId == "lovespouse") {
-            // LoveSpouse toys have no lanes: a grid of modes instead.
-            LoveSpouseControls(selected = selected, onToggle = ::toggle)
-        } else {
-            // ---------------------------------------------------- speed readout
-            Column(modifier = Modifier.fillMaxWidth()) {
-                SectionLabel("SPEED")
-                Row(verticalAlignment = Alignment.Bottom) {
+    /**
+     * The speed card the Room was built around: big readout, three lanes to
+     * drag across, release to stop. Every device type shows it when it has a
+     * bank of vibration modes; the toy's own board keeps the rest below.
+     */
+    @Composable
+    fun LaneBoard(lanes: List<LaneDef>, rootModifier: Modifier, canvasModifier: Modifier) {
+        val shownLane = lanes.indexOfFirst { it.action == selected }.takeIf { it >= 0 }
+        val shownColor = shownLane?.let { lanes[it].color }
+        Column(modifier = Modifier.fillMaxWidth().then(rootModifier)) {
+            SectionLabel("SPEED")
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    shownLane?.let { lanes[it].num } ?: "–",
+                    color = shownColor ?: scheme.muted.copy(alpha = 0.4f),
+                    fontSize = 52.sp, fontWeight = FontWeight.Bold,
+                    lineHeight = 52.sp,
+                )
+                if (shownLane != null) {
+                    Spacer(Modifier.size(10.dp))
                     Text(
-                        shownLane?.let { lanes[it].num } ?: "–",
-                        color = shownColor ?: scheme.muted.copy(alpha = 0.4f),
-                        fontSize = 52.sp, fontWeight = FontWeight.Bold,
-                        lineHeight = 52.sp,
+                        if (live) "running" else "last",
+                        color = scheme.onSurfaceVariant,
+                        fontSize = 12.sp, lineHeight = 16.sp,
+                        modifier = Modifier.padding(bottom = 10.dp),
                     )
-                    if (shownLane != null) {
-                        Spacer(Modifier.size(10.dp))
-                        Text(
-                            if (live) "running" else "last",
-                            color = scheme.onSurfaceVariant,
-                            fontSize = 12.sp, lineHeight = 16.sp,
-                            modifier = Modifier.padding(bottom = 10.dp),
-                        )
-                    }
                 }
             }
-
             Spacer(Modifier.height(8.dp))
-
-            // --------------------------------------------------------- canvas
             // Fills whatever vertical space is left, so the page always fits.
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                modifier = canvasModifier
                     .clip(MaterialTheme.shapes.large)
                     .background(scheme.surfaceContainer)
                     .border(1.dp, scheme.outlineVariant, MaterialTheme.shapes.large)
@@ -321,6 +305,58 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                 color = scheme.muted, fontSize = 12.sp, lineHeight = 16.sp,
                 modifier = Modifier.padding(top = 8.dp),
             )
+        }
+    }
+
+    // Page does not scroll: the canvas must never fight a drag gesture. Only
+    // the command log below scrolls, inside its own weighted area.
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        ) {
+            ScreenTitle("The Room", modifier = Modifier.weight(1f))
+            IconButton(onClick = { nav.navigate("patterns") }) {
+                Icon(Lucide.ListMusic, contentDescription = "Patterns",
+                     tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+            IconButton(onClick = { nav.navigate("log") }) {
+                Icon(Lucide.History, contentDescription = "Command log",
+                     tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+            StatusChip(
+                label = if (bleReady) "Connected" else "Server",
+                color = if (bleReady) Yozakura.Jade else Yozakura.Lantern,
+                icon = if (bleReady) Lucide.BluetoothConnected else Lucide.Radio,
+            )
+        }
+
+        if (profile != null && profile.isCatalog) {
+            // Catalog devices: the lane card on top, then the profile's own
+            // board scrolling beneath it.
+            boardLanes?.let {
+                LaneBoard(it, Modifier, Modifier.fillMaxWidth().height(200.dp))
+                Spacer(Modifier.height(12.dp))
+            }
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            ) {
+                CatalogControls(profile = profile, selected = selected, onToggle = ::toggle)
+            }
+        } else if (deviceId == "lovespouse") {
+            // LoveSpouse toys: the lane card on top, mode grid beneath.
+            boardLanes?.let {
+                LaneBoard(it, Modifier, Modifier.fillMaxWidth().height(200.dp))
+                Spacer(Modifier.height(12.dp))
+            }
+            LoveSpouseControls(selected = selected, onToggle = ::toggle)
+        } else {
+            LaneBoard(lanes, Modifier.weight(1f), Modifier.fillMaxWidth().weight(1f))
 
             Spacer(Modifier.height(14.dp))
 
