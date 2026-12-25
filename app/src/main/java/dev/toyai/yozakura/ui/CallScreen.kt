@@ -303,10 +303,10 @@ private fun CallTab(
 }
 
 /**
- * The friend's toy board: the same controls The Room gives you at home, aimed
- * at their phone over the relay. Bloom dial on top, then their device's own
- * board (catalog grid, the classic lanes and 3x3, or the LoveSpouse modes),
- * then STOP. Every command travels through the relay.
+ * The friend's toy board, aimed at their phone over the relay: the Room's
+ * Bloom dial when the toy has drawn levels (releasing the dial stops it, so
+ * nothing else is needed), otherwise their device's own board. Then STOP.
+ * Every command travels through the relay.
  */
 @Composable
 private fun FriendToyBoards(
@@ -368,7 +368,9 @@ private fun FriendToyBoards(
     }
 
     if (levelActions.isNotEmpty()) {
-        // The Room's freehand dial, driving their toy through the relay.
+        // The Room's freehand dial is the control. Releasing it stops the toy,
+        // so the device's own board would just be a second card doing the
+        // same job; the dial stands alone here.
         BloomRoomCard(
             levelActions = levelActions,
             selected = selected,
@@ -377,10 +379,7 @@ private fun FriendToyBoards(
             onAction = { action -> fire(action) },
             onOff = { vm.sendToyCommand("off") },
         )
-        Spacer(Modifier.height(14.dp))
-    }
-
-    if (profile != null) {
+    } else if (profile != null) {
         // Catalog device: the friend's own control board.
         CatalogControls(profile = profile, selected = selected, onToggle = ::toggle)
     } else if (kind == "classic") {
