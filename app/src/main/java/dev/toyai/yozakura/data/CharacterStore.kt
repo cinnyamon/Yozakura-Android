@@ -1,6 +1,7 @@
 package dev.toyai.yozakura.data
 
 import android.content.Context
+import android.net.Uri
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -18,7 +19,9 @@ private data class StoredCharacterFile(val characters: List<LocalCharacter> = em
 
 class CharacterStore(context: Context) {
 
+    private val app = context.applicationContext
     private val file = File(context.filesDir, "characters.json")
+    private val avatarsDir = File(context.filesDir, "avatars")
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
     private val lock = Any()
     private var cache: MutableList<LocalCharacter>? = null
@@ -54,7 +57,66 @@ class CharacterStore(context: Context) {
     }
 
     fun allInfo(): List<CharacterInfo> = merged().map { (c, builtin, customized) ->
-        c.toInfo(builtin, customized)
+        withAvatar(c).toInfo(builtin, customized)
+    }
+
+    /** Copy with the stored avatar file name resolved to a renderable URI. */
+    private fun withAvatar(c: LocalCharacter): LocalCharacter {
+        val resolved = resolveAvatar(c.avatar)
+        return if (resolved == c.avatar) c else c.copy(avatar = resolved)
+    }
+
+    /**
+     * Uploaded photos live beside the JSON as files/avatars/<character id>.<ext>.
+     * Hand back a file:// URI the UI can load; a missing file reads as "no photo"
+     * so a stray entry never shows a broken image.
+     */
+    private fun resolveAvatar(name: String?): String? {
+        if (name == null) return null
+        val f = File(avatarsDir, name)
+        return if (f.isFile) Uri.fromFile(f).toString() else null
+    }
+
+    private fun avatarFiles(id: String): List<File> {
+        val dir = avatarsDir
+        if (!dir.isDirectory) return emptyList()
+        val prefix = id + "."
+        return dir.listFiles()?.filter { it.name.startsWith(prefix) } ?: emptyList()
+    }
+
+    private fun deleteAvatarFiles(id: String) {
+        avatarFiles(id).forEach { it.delete() }
+    }
+
+    private val mimeExtensions = mapOf(
+        "image/png" to ".png",
+        "image/jpeg" to ".jpg",
+        "image/jpg" to ".jpg",
+        "image/webp" to ".webp",
+    )
+
+    /**
+     * Copy a picked gallery image into the avatars dir under the character's
+     * id and return its file name. Returns null when the mime type is not one
+     * the rest of the app can show (png, jpeg, webp).
+     */
+    private fun importAvatar(id: String, source: Uri): String {
+        val mime = app.contentResolver.getType(source)?.lowercase()
+        val ext = mime?.let { mimeExtensions[it] }
+        if (ext == null) {
+            throw IllegalArgumentException("Photo must be a png, jpeg or webp image")
+        }
+        val bytes = app.contentResolver.openInputStream(source)?.use { it.readBytes() }
+            ?: throw IllegalArgumentException("Could not read the photo")
+        if (bytes.isEmpty()) throw IllegalArgumentException("The photo file is empty")
+        if (bytes.size > 8 * 1024 * 1024) {
+            throw IllegalArgumentException("Photo must be at most 8 MB")
+        }
+        avatarsDir.mkdirs()
+        deleteAvatarFiles(id)
+        val target = File(avatarsDir, "$id$ext")
+        target.writeBytes(bytes)
+        return target.name
     }
 
     fun get(id: String?): LocalCharacter = synchronized(lock) {
@@ -70,11 +132,11 @@ class CharacterStore(context: Context) {
         val stored = list.firstOrNull { it.id == wanted }
         if (stored != null) {
             val builtin = wanted in Characters.builtinIds
-            return stored.toInfo(builtin = builtin, customized = builtin)
+            return withAvatar(stored).toInfo(builtin = builtin, customized = builtin)
         }
         val base = Characters.all.firstOrNull { it.id == wanted } ?: Characters.all.first()
         val baseOverride = list.firstOrNull { it.id == base.id }
-        return (baseOverride ?: base).toInfo(
+        return withAvatar(baseOverride ?: base).toInfo(
             builtin = true,
             customized = baseOverride != null,
         )
@@ -92,9 +154,19 @@ class CharacterStore(context: Context) {
         greeting: String,
         systemPrompt: String,
         temperature: Float,
+        avatarUri: Uri? = null,
+        removeAvatar: Boolean = false,
     ): LocalCharacter = synchronized(lock) {
         val list = load()
         val characterId = id ?: newId(name, list)
+        val existing = list.firstOrNull { it.id == characterId }
+        var avatar = existing?.avatar
+        if (avatarUri != null) {
+            avatar = importAvatar(characterId, avatarUri)
+        } else if (removeAvatar) {
+            deleteAvatarFiles(characterId)
+            avatar = null
+        }
         val cleaned = LocalCharacter(
             id = characterId,
             name = name.trim(),
@@ -102,6 +174,7 @@ class CharacterStore(context: Context) {
             greeting = greeting.trim(),
             systemPrompt = systemPrompt.trim(),
             temperature = temperature.coerceIn(0f, 1.5f),
+            avatar = avatar,
         )
         val idx = list.indexOfFirst { it.id == characterId }
         if (idx >= 0) list[idx] = cleaned else list.add(cleaned)
@@ -115,6 +188,7 @@ class CharacterStore(context: Context) {
         val list = load()
         val changed = list.removeAll { it.id == id }
         if (changed) persist(list)
+        deleteAvatarFiles(id)
         changed
     }
 
@@ -124,6 +198,7 @@ class CharacterStore(context: Context) {
         val list = load()
         val changed = list.removeAll { it.id == id }
         if (changed) persist(list)
+        deleteAvatarFiles(id)
         changed
     }
 

@@ -109,8 +109,16 @@ fun CharacterAvatar(
     avatarRes: Int? = null,
 ) {
     val initial = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
-    // Backend serves avatars as root-relative paths; resolve against the server.
-    val url = avatar?.let { if (it.startsWith("http")) it else ServiceLocator.api.baseUrl + it }
+    // Avatars arrive three ways: a backend URL (root-relative path resolved
+    // against the server), a local file URI from a direct-mode upload, or a
+    // content URI from the gallery picker while the editor is open.
+    val model: Any? = when {
+        avatar == null -> null
+        avatar.startsWith("http") -> avatar
+        avatar.startsWith("file://") || avatar.startsWith("content://") ->
+            android.net.Uri.parse(avatar)
+        else -> ServiceLocator.api.baseUrl + avatar
+    }
     val ringWidth = if (ring) 2 else 0
     Box(
         contentAlignment = Alignment.Center,
@@ -156,7 +164,7 @@ fun CharacterAvatar(
                      fontFamily = FontFamily.Serif)
             }
         }
-        url?.let {
+        model?.let {
             coil.compose.AsyncImage(
                 model = it,
                 contentDescription = name,
@@ -167,8 +175,9 @@ fun CharacterAvatar(
                     .clip(CircleShape),
             )
         }
-        // Direct mode has no backend to fetch art from: use the bundled drawable.
-        avatarRes?.let { res ->
+        // Direct mode has no backend to fetch art from: use the bundled
+        // drawable, but only while the character has no photo of their own.
+        if (avatar == null) avatarRes?.let { res ->
             androidx.compose.foundation.Image(
                 painter = androidx.compose.ui.res.painterResource(res),
                 contentDescription = name,

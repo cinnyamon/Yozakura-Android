@@ -16,9 +16,11 @@ data class LocalCharacter(
     val greeting: String,
     val systemPrompt: String,
     val temperature: Float,
+    /** File name inside the app's avatars/ dir; null = bundled or no photo. */
+    val avatar: String? = null,
 ) {
     fun toInfo(builtin: Boolean = true, customized: Boolean = false): CharacterInfo = CharacterInfo(
-        id = id, name = name, description = description, avatar = null, greeting = greeting,
+        id = id, name = name, description = description, avatar = avatar, greeting = greeting,
         systemPrompt = systemPrompt, temperature = temperature,
         builtin = builtin, customized = customized,
     )

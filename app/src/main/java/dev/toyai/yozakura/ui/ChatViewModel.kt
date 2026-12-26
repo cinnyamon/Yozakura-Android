@@ -300,7 +300,11 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         put("temperature", JsonPrimitive(temperature))
     }
 
-    /** Create (id null) or update a character; callback gets an error or null. */
+    /**
+     * Create (id null) or update a character; callback gets an error or null.
+     * avatarUri picks a new gallery photo (saved with the character), and
+     * removeAvatar drops the current one; both are optional.
+     */
     fun saveCharacter(
         id: String?,
         name: String,
@@ -308,6 +312,8 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         greeting: String,
         systemPrompt: String,
         temperature: Float,
+        avatarUri: android.net.Uri? = null,
+        removeAvatar: Boolean = false,
         onDone: (String?) -> Unit,
     ) {
         val failure = when {
@@ -328,7 +334,8 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         }
         if (isDirect) {
             runCatching {
-                characterStore.save(id, name, description, greeting, systemPrompt, temperature)
+                characterStore.save(id, name, description, greeting, systemPrompt, temperature,
+                    avatarUri = avatarUri, removeAvatar = removeAvatar)
                 characters.value = characterStore.allInfo()
                 refreshChats(clearError = false)
             }.onSuccess { onDone(null) }
@@ -338,13 +345,47 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching {
                 val payload = characterPayload(name, description, greeting, systemPrompt, temperature)
-                if (id == null) api.post("/api/characters", payload)
-                else api.put("/api/characters/$id", payload)
+                val created = id == null
+                val response = if (created) api.post("/api/characters", payload)
+                    else api.put("/api/characters/$id", payload)
+                val characterId = id
+                    ?: response.jsonObject["character"]?.jsonObject
+                        ?.get("id")?.jsonPrimitive?.content
+                    ?: throw IllegalStateException("Backend did not return a character id")
+                if (avatarUri != null || removeAvatar) {
+                    uploadCharacterAvatar(characterId, avatarUri, removeAvatar)
+                }
                 loadCharacters()
                 refreshChats(clearError = false)
             }.onSuccess { onDone(null) }
                 .onFailure { onDone(it.message ?: "Could not save character") }
         }
+    }
+
+    /** Push (or drop) one character's profile picture; server mode only. */
+    private suspend fun uploadCharacterAvatar(
+        characterId: String,
+        avatarUri: android.net.Uri?,
+        removeAvatar: Boolean,
+    ) {
+        if (avatarUri == null) {
+            if (removeAvatar) api.delete("/api/characters/$characterId/avatar")
+            return
+        }
+        val resolver = getApplication<android.app.Application>().contentResolver
+        val mime = resolver.getType(avatarUri) ?: "image/jpeg"
+        val bytes = resolver.openInputStream(avatarUri)?.use { it.readBytes() }
+            ?: throw IllegalStateException("Could not read the photo")
+        if (bytes.isEmpty()) throw IllegalStateException("The photo file is empty")
+        if (bytes.size > 8 * 1024 * 1024) {
+            throw IllegalStateException("Photo must be at most 8 MB")
+        }
+        val ext = when (mime.lowercase()) {
+            "image/png" -> ".png"
+            "image/webp" -> ".webp"
+            else -> ".jpg"
+        }
+        api.uploadAvatar("/api/characters/$characterId/avatar", bytes, "avatar$ext", mime)
     }
 
     /** Restore a built-in character's original persona; callback gets an error or null. */

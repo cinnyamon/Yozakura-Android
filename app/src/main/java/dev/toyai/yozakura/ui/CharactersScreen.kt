@@ -1,6 +1,9 @@
 package dev.toyai.yozakura.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,9 +69,10 @@ private data class CharacterDraft(
     val greeting: String,
     val systemPrompt: String,
     val temperature: Float,
+    val avatar: String?,
 ) {
     companion object {
-        fun new() = CharacterDraft(null, false, false, "", "", "", "", 0.6f)
+        fun new() = CharacterDraft(null, false, false, "", "", "", "", 0.6f, null)
         fun from(c: CharacterInfo) = CharacterDraft(
             existingId = c.id,
             isBuiltin = c.builtin,
@@ -78,6 +82,7 @@ private data class CharacterDraft(
             greeting = c.greeting.orEmpty(),
             systemPrompt = c.systemPrompt,
             temperature = c.temperature,
+            avatar = c.avatar,
         )
     }
 }
@@ -253,6 +258,20 @@ private fun CharacterEditor(
     var saveError by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<String?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
+    // Gallery pick not saved yet, and whether the current photo was removed.
+    var pickedAvatar by remember { mutableStateOf<android.net.Uri?>(null) }
+    var removeAvatar by remember { mutableStateOf(false) }
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            pickedAvatar = uri
+            removeAvatar = false
+        }
+    }
+    val hasPhoto = pickedAvatar != null || (initial.avatar != null && !removeAvatar)
+    val previewAvatar = pickedAvatar?.toString()
+        ?: if (removeAvatar) null else initial.avatar
 
     fun applyTemplate(c: CharacterInfo?) {
         if (c == null) {
@@ -301,6 +320,66 @@ private fun CharacterEditor(
             fontSize = 12.sp, lineHeight = 17.sp,
             modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 14.dp),
         )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            CharacterAvatar(
+                name.ifBlank { "?" }, characterAccent(initial.existingId ?: "new"),
+                size = 52, ring = true, avatar = previewAvatar,
+                avatarRes = vm.avatarResFor(initial.existingId.orEmpty()),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Profile picture",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "A photo shows up everywhere this companion appears.",
+                    color = MaterialTheme.colorScheme.muted,
+                    fontSize = 11.sp, lineHeight = 15.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(
+                        onClick = {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                        enabled = !saving,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Text(
+                            if (hasPhoto) "Change photo" else "Add photo",
+                            color = MaterialTheme.colorScheme.primary, fontSize = 12.5.sp,
+                        )
+                    }
+                    if (hasPhoto) {
+                        TextButton(
+                            onClick = {
+                                pickedAvatar = null
+                                removeAvatar = true
+                            },
+                            enabled = !saving,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                "Remove",
+                                color = MaterialTheme.colorScheme.tertiary, fontSize = 12.5.sp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
 
         if (initial.existingId == null && templates.isNotEmpty()) {
             Text(
@@ -461,6 +540,8 @@ private fun CharacterEditor(
                         greeting = greeting,
                         systemPrompt = systemPrompt,
                         temperature = temperature,
+                        avatarUri = pickedAvatar,
+                        removeAvatar = removeAvatar && initial.avatar != null,
                     ) { err ->
                         saving = false
                         if (err == null) onSaved() else saveError = err
@@ -501,7 +582,7 @@ private fun CharacterEditor(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = { Text("Reset to original?", style = MaterialTheme.typography.titleMedium) },
             text = {
-                Text("This restores ${initial.name}'s original description, greeting, prompt and temperature.",
+                Text("This restores ${initial.name}'s original description, greeting, prompt, temperature and photo.",
                      color = MaterialTheme.colorScheme.onSurfaceVariant)
             },
             confirmButton = {

@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -139,6 +140,32 @@ class ApiClient {
                 json.parseToJsonElement(if (text.isEmpty()) "{}" else text)
             }
         }
+
+    /** Upload one form file (character profile pictures); same error rules. */
+    suspend fun uploadAvatar(
+        path: String,
+        bytes: ByteArray,
+        filename: String,
+        mime: String,
+    ): kotlinx.serialization.json.JsonElement = withContext(Dispatchers.IO) {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart(
+                "file",
+                filename,
+                bytes.toRequestBody(mime.toMediaType()),
+            )
+            .build()
+        val builder = Request.Builder().url(baseUrl + path).post(body)
+        apiToken?.takeIf { it.isNotEmpty() }?.let {
+            builder.header("Authorization", "Bearer $it")
+        }
+        http.newCall(builder.build()).execute().use { resp ->
+            val text = resp.body?.string() ?: ""
+            if (!resp.isSuccessful) throw ApiException(parseError(text))
+            json.parseToJsonElement(if (text.isEmpty()) "{}" else text)
+        }
+    }
 
     /**
      * Streams one chat turn. Events arrive as `data: {...}` SSE lines with
