@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -64,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.PenLine
 import com.composables.icons.lucide.Pin
 import com.composables.icons.lucide.PinOff
 import com.composables.icons.lucide.Plus
@@ -78,10 +82,17 @@ import java.util.Locale
 /** Character accent colors for avatar rings, keyed by character id. */
 @Composable
 fun characterAccent(id: String): Color = when (id) {
-    "miko" -> MaterialTheme.colorScheme.primary
+    "yae_miko" -> MaterialTheme.colorScheme.primary
     "sparkle" -> MaterialTheme.colorScheme.secondary
     "chocola" -> MaterialTheme.colorScheme.tertiary
-    else -> MaterialTheme.colorScheme.onSurfaceVariant
+    else -> {
+        val palette = listOf(
+            MaterialTheme.colorScheme.primary,
+            MaterialTheme.colorScheme.secondary,
+            MaterialTheme.colorScheme.tertiary,
+        )
+        palette[Math.floorMod(id.hashCode(), palette.size)]
+    }
 }
 
 /**
@@ -389,7 +400,12 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = { Text("Who are you seeing?", style = MaterialTheme.typography.titleMedium) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
                     characters.forEach { c ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -408,6 +424,23 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                             Spacer(Modifier.width(12.dp))
                             Text(c.name, style = MaterialTheme.typography.labelLarge)
                         }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable {
+                                newChatOpen = false
+                                nav.navigate("characters")
+                            }
+                            .padding(vertical = 10.dp, horizontal = 8.dp),
+                    ) {
+                        Icon(Lucide.PenLine, contentDescription = null,
+                             tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text("Edit companions", style = MaterialTheme.typography.labelLarge,
+                             color = MaterialTheme.colorScheme.primary)
                     }
                 }
             },

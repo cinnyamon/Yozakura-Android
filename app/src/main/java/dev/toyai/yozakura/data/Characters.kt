@@ -1,11 +1,14 @@
 package dev.toyai.yozakura.data
 
+import kotlinx.serialization.Serializable
+
 /**
  * The companion roster, mirrored from the backend's characters.py so direct mode
  * (no Yozakura server) has the exact same personas, prompts and temperatures.
  * Avatars ship in the APK as char_<id> drawables; the backend still serves them
  * as URLs when the app runs in server mode.
  */
+@Serializable
 data class LocalCharacter(
     val id: String,
     val name: String,
@@ -14,8 +17,10 @@ data class LocalCharacter(
     val systemPrompt: String,
     val temperature: Float,
 ) {
-    fun toInfo(): CharacterInfo = CharacterInfo(
+    fun toInfo(builtin: Boolean = true, customized: Boolean = false): CharacterInfo = CharacterInfo(
         id = id, name = name, description = description, avatar = null, greeting = greeting,
+        systemPrompt = systemPrompt, temperature = temperature,
+        builtin = builtin, customized = customized,
     )
 }
 
@@ -160,6 +165,8 @@ object Characters {
             temperature = 0.6f,
         ),
     )
+
+    val builtinIds: Set<String> = all.map { it.id }.toSet()
 
     fun get(id: String?): LocalCharacter = all.firstOrNull { it.id == id } ?: all[0]
 

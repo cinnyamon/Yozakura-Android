@@ -9,6 +9,7 @@ import dev.toyai.yozakura.data.BloomPattern
 import dev.toyai.yozakura.data.bloomLevelFor
 import dev.toyai.yozakura.data.bloomRadiusAt
 import dev.toyai.yozakura.data.CharacterInfo
+import dev.toyai.yozakura.data.CharacterStore
 import dev.toyai.yozakura.data.Characters
 import dev.toyai.yozakura.data.ChatInfo
 import dev.toyai.yozakura.data.DirectEngine
@@ -29,6 +30,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -58,8 +61,11 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     private var bloomJob: Job? = null
     private var bloomRun = 0L
 
+    /** Direct-mode character edits and creations; server mode uses the backend. */
+    val characterStore = CharacterStore(app)
+
     /** Direct-mode chat persistence; server mode ignores it entirely. */
-    private val store = LocalChatStore(app)
+    private val store = LocalChatStore(app, characterStore)
 
     /** "server" (Yozakura backend) or "direct" (model server, chats on phone). */
     val connectionMode = MutableStateFlow("server")
@@ -259,9 +265,10 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
     private suspend fun loadEverything() {
         if (isDirect) {
-            // No backend: personas ship with the app, chats live on the phone.
-            // Model detection is best-effort; unreachable just shows Offline.
-            characters.value = Characters.all.map { it.toInfo() }
+            // No backend: personas ship with the app (plus local edits), chats
+            // live on the phone. Model detection is best-effort; unreachable
+            // just shows Offline.
+            characters.value = characterStore.allInfo()
             primeMessageCaches(fetchChats())
             directModel = runCatching {
                 DirectEngine.detectLoadedModel(settings.activeModelUrl)
@@ -273,9 +280,112 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         health.value = if (h.jsonObject["ok"]?.jsonPrimitive?.content == "true") {
             h.jsonObject["model"]?.jsonPrimitive?.content ?: "model loaded"
         } else null
+        loadCharacters()
+        primeMessageCaches(fetchChats())
+    }
+
+    private suspend fun loadCharacters() {
         characters.value = api.get("/api/characters").jsonObject["characters"]!!
             .jsonArray.map { api.json.decodeFromJsonElement<CharacterInfo>(it) }
-        primeMessageCaches(fetchChats())
+    }
+
+    private fun characterPayload(
+        name: String, description: String, greeting: String,
+        systemPrompt: String, temperature: Float,
+    ): JsonObject = buildJsonObject {
+        put("name", JsonPrimitive(name.trim()))
+        put("description", JsonPrimitive(description.trim()))
+        put("greeting", JsonPrimitive(greeting.trim()))
+        put("system_prompt", JsonPrimitive(systemPrompt.trim()))
+        put("temperature", JsonPrimitive(temperature))
+    }
+
+    /** Create (id null) or update a character; callback gets an error or null. */
+    fun saveCharacter(
+        id: String?,
+        name: String,
+        description: String,
+        greeting: String,
+        systemPrompt: String,
+        temperature: Float,
+        onDone: (String?) -> Unit,
+    ) {
+        val failure = when {
+            name.isBlank() -> "name is required"
+            name.trim().length > 60 -> "name must be at most 60 characters"
+            description.trim().length > 200 -> "description must be at most 200 characters"
+            greeting.trim().length > 2000 -> "greeting must be at most 2000 characters"
+            systemPrompt.isBlank() -> "system prompt is required"
+            systemPrompt.trim().length > 12000 ->
+                "system prompt must be at most 12000 characters"
+            temperature.isNaN() || temperature !in 0f..1.5f ->
+                "temperature must be between 0.0 and 1.5"
+            else -> null
+        }
+        if (failure != null) {
+            onDone(failure)
+            return
+        }
+        if (isDirect) {
+            runCatching {
+                characterStore.save(id, name, description, greeting, systemPrompt, temperature)
+                characters.value = characterStore.allInfo()
+                refreshChats(clearError = false)
+            }.onSuccess { onDone(null) }
+                .onFailure { onDone(it.message ?: "Could not save character") }
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                val payload = characterPayload(name, description, greeting, systemPrompt, temperature)
+                if (id == null) api.post("/api/characters", payload)
+                else api.put("/api/characters/$id", payload)
+                loadCharacters()
+                refreshChats(clearError = false)
+            }.onSuccess { onDone(null) }
+                .onFailure { onDone(it.message ?: "Could not save character") }
+        }
+    }
+
+    /** Restore a built-in character's original persona; callback gets an error or null. */
+    fun resetCharacter(id: String, onDone: (String?) -> Unit) {
+        if (isDirect) {
+            characterStore.reset(id)
+            characters.value = characterStore.allInfo()
+            refreshChats(clearError = false)
+            onDone(null)
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                api.post("/api/characters/$id/reset", api.json.parseToJsonElement("{}"))
+                loadCharacters()
+                refreshChats(clearError = false)
+            }.onSuccess { onDone(null) }
+                .onFailure { onDone(it.message ?: "Could not reset character") }
+        }
+    }
+
+    /** Delete a custom character; callback gets an error or null. */
+    fun deleteCharacter(id: String, onDone: (String?) -> Unit) {
+        if (isDirect) {
+            val affected = store.reassignCharacter(id)
+            affected.forEach { messagesByChat.remove(it) }
+            characterStore.delete(id)
+            characters.value = characterStore.allInfo()
+            refreshChats(clearError = false)
+            onDone(null)
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                api.delete("/api/characters/$id")
+                loadCharacters()
+                messagesByChat.clear()
+                refreshChats(clearError = false)
+            }.onSuccess { onDone(null) }
+                .onFailure { onDone(it.message ?: "Could not delete character") }
+        }
     }
 
     private suspend fun fetchChats(clearError: Boolean = true): List<ChatInfo> {
@@ -374,7 +484,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
         if (isDirect) {
             val stored = store.get(chatId)
-            val character = Characters.get(stored?.characterId)
+            val character = characterStore.get(stored?.characterId)
             DirectEngine.streamChat(
                 scope = viewModelScope,
                 baseUrl = settings.activeModelUrl,

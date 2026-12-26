@@ -77,6 +77,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavHostController
 import androidx.lifecycle.LifecycleEventObserver
 import com.composables.icons.lucide.Bluetooth
 import com.composables.icons.lucide.BluetoothConnected
@@ -86,6 +87,7 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Heart
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Users
 import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Vibrate
@@ -103,7 +105,7 @@ import dev.toyai.yozakura.data.ToyBle
  * the app, so turning Bluetooth on from the system dialog always updates.
  */
 @Composable
-fun SettingsScreen(vm: ChatViewModel) {
+fun SettingsScreen(nav: NavHostController, vm: ChatViewModel) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var btTick by remember { mutableStateOf(0) }
@@ -132,7 +134,7 @@ fun SettingsScreen(vm: ChatViewModel) {
     BackHandler(enabled = page != null) { page = null }
 
     when (page) {
-        null -> SettingsHub(onOpen = { page = it })
+        null -> SettingsHub(onOpen = { page = it }, onCompanions = { nav.navigate("characters") })
         "connectivity" -> CategoryPage("Connectivity", Lucide.Wifi, onBack = { page = null }) {
             ConnectivityBody(vm, btTick, { btTick++ })
         }
@@ -153,7 +155,7 @@ fun SettingsScreen(vm: ChatViewModel) {
 // --------------------------------------------------------------------- hub
 
 @Composable
-private fun SettingsHub(onOpen: (String) -> Unit) {
+private fun SettingsHub(onOpen: (String) -> Unit, onCompanions: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -164,6 +166,8 @@ private fun SettingsHub(onOpen: (String) -> Unit) {
         ScreenTitle("Setup", modifier = Modifier.padding(vertical = 12.dp))
         HubRow(Lucide.Wifi, "Connectivity", "Server address, connection and Bluetooth",
             "connectivity", onOpen)
+        HubRow(Lucide.Users, "Companions", "Characters, greetings and system prompts",
+            "companions", onOpen = { onCompanions() })
         HubRow(Lucide.Vibrate, "Device", "Toy family, catalog devices and prefix targeting",
             "device", onOpen)
         HubRow(Lucide.Play, "Playback", "Keep patterns playing in the background",

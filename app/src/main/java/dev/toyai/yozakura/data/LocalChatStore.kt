@@ -35,7 +35,7 @@ data class StoredChat(
 @Serializable
 private data class StoredChatFile(val chats: List<StoredChat> = emptyList())
 
-class LocalChatStore(context: Context) {
+class LocalChatStore(context: Context, private val characters: CharacterStore) {
 
     private val file = File(context.filesDir, "local_chats.json")
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
@@ -53,7 +53,7 @@ class LocalChatStore(context: Context) {
         val now = System.currentTimeMillis() / 1000.0
         val chat = StoredChat(
             id = UUID.randomUUID().toString().take(12),
-            characterId = Characters.get(characterId).id,
+            characterId = characters.get(characterId).id,
             createdAt = now,
             updatedAt = now,
         )
@@ -102,7 +102,7 @@ class LocalChatStore(context: Context) {
         val idx = list.indexOfFirst { it.id == id }
         if (idx >= 0) {
             list[idx] = list[idx].copy(
-                characterId = Characters.get(characterId).id,
+                characterId = characters.get(characterId).id,
                 messages = emptyList(),
                 updatedAt = System.currentTimeMillis() / 1000.0,
             )
@@ -110,13 +110,32 @@ class LocalChatStore(context: Context) {
         }
     }
 
+    /**
+     * A deleted custom character's chats fall back to the default persona
+     * and start fresh, mirroring the backend. Returns the affected chat ids.
+     */
+    fun reassignCharacter(fromId: String, toId: String = Characters.DEFAULT_ID): List<String> =
+        synchronized(lock) {
+            val list = load()
+            val now = System.currentTimeMillis() / 1000.0
+            val affected = mutableListOf<String>()
+            list.forEachIndexed { i, chat ->
+                if (chat.characterId == fromId) {
+                    affected.add(chat.id)
+                    list[i] = chat.copy(characterId = toId, messages = emptyList(), updatedAt = now)
+                }
+            }
+            if (affected.isNotEmpty()) persist(list)
+            affected
+        }
+
     // ------------------------------------------------------------- conversion
     fun toInfo(c: StoredChat): ChatInfo = ChatInfo(
         id = c.id,
         title = null,
         createdAt = c.createdAt,
         updatedAt = c.updatedAt,
-        character = Characters.get(c.characterId).toInfo(),
+        character = characters.info(c.characterId),
     )
 
     /**

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -33,6 +34,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +65,7 @@ import androidx.navigation.NavHostController
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.CircleStop
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.PenLine
 import com.composables.icons.lucide.Zap
 import dev.toyai.yozakura.data.Message
 import kotlinx.serialization.json.jsonArray
@@ -245,7 +249,11 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = { Text("Switch companion", style = MaterialTheme.typography.titleMedium) },
             text = {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
                     characters.forEach { c ->
                         Text(
                             c.name,
@@ -261,6 +269,24 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                                 }
                                 .padding(vertical = 12.dp, horizontal = 8.dp),
                         )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable {
+                                pickerOpen = false
+                                nav.navigate("characters")
+                            }
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                    ) {
+                        Icon(Lucide.PenLine, contentDescription = null,
+                             tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Edit companions",
+                             style = MaterialTheme.typography.labelLarge,
+                             color = MaterialTheme.colorScheme.primary)
                     }
                 }
             },

@@ -26,6 +26,10 @@ data class CharacterInfo(
     val description: String = "",
     val avatar: String? = null,
     val greeting: String? = null,
+    @SerialName("system_prompt") val systemPrompt: String = "",
+    val temperature: Float = 0.6f,
+    val builtin: Boolean = true,
+    val customized: Boolean = false,
 )
 
 @Serializable
@@ -112,6 +116,15 @@ class ApiClient {
         kotlinx.serialization.json.JsonElement = withContext(Dispatchers.IO) {
         val payload = body?.toString()
         http.newCall(request(path, "POST", payload)).execute().use { resp ->
+            val text = resp.body?.string() ?: ""
+            if (!resp.isSuccessful) throw ApiException(parseError(text))
+            if (text.isEmpty()) json.parseToJsonElement("{}") else json.parseToJsonElement(text)
+        }
+    }
+
+    suspend fun put(path: String, body: kotlinx.serialization.json.JsonElement):
+        kotlinx.serialization.json.JsonElement = withContext(Dispatchers.IO) {
+        http.newCall(request(path, "PUT", body.toString())).execute().use { resp ->
             val text = resp.body?.string() ?: ""
             if (!resp.isSuccessful) throw ApiException(parseError(text))
             if (text.isEmpty()) json.parseToJsonElement("{}") else json.parseToJsonElement(text)

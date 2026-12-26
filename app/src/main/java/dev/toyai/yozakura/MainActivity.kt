@@ -50,6 +50,7 @@ import dev.toyai.yozakura.ui.CallScreen
 import dev.toyai.yozakura.ui.ChatListScreen
 import dev.toyai.yozakura.ui.ChatScreen
 import dev.toyai.yozakura.ui.ChatViewModel
+import dev.toyai.yozakura.ui.CharactersScreen
 import dev.toyai.yozakura.ui.DashboardScreen
 import dev.toyai.yozakura.ui.DrawScreen
 import dev.toyai.yozakura.ui.FriendChatScreen
@@ -201,7 +202,7 @@ fun YozakuraApp(vm: ChatViewModel) {
                         "chats" -> ChatListScreen(nav, vm)
                         "dashboard" -> DashboardScreen(nav, vm)
                         "friends" -> FriendsScreen(nav, fvm)
-                        else -> SettingsScreen(vm)
+                        else -> SettingsScreen(nav, vm)
                     }
                 }
             }
@@ -240,6 +241,7 @@ fun YozakuraApp(vm: ChatViewModel) {
                         CallScreen(nav, fvm, entry.arguments?.getString("friendId") ?: "")
                     }
                 }
+                composable("characters") { OverlayBackdrop { CharactersScreen(nav, vm) } }
                 composable("log") { OverlayBackdrop { LogScreen(nav, vm) } }
                 composable("patterns") { OverlayBackdrop { PatternsScreen(nav, vm) } }
                 composable("draw") { OverlayBackdrop { DrawScreen(nav, vm) } }
