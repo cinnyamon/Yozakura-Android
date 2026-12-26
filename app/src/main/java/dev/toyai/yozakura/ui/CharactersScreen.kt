@@ -412,7 +412,7 @@ private fun CharacterEditor(
                 Column(Modifier.weight(1f)) {
                     Text("Temperature", color = MaterialTheme.colorScheme.onSurface,
                          fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Lower is steadier, higher is more varied.",
+                    Text("How adventurous the replies feel. Low keeps them on the script, high lets them improvise.",
                          color = MaterialTheme.colorScheme.muted, fontSize = 11.sp, lineHeight = 15.sp)
                 }
                 Text(
