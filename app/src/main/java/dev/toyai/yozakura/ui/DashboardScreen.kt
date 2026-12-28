@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -65,7 +66,8 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import coil.compose.AsyncImage
 import com.composables.icons.lucide.BluetoothConnected
-import com.composables.icons.lucide.CircleStop
+import com.composables.icons.lucide.Pause
+import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.History
 import com.composables.icons.lucide.ListMusic
 import com.composables.icons.lucide.Lucide
@@ -102,6 +104,9 @@ internal val extraPatterns = listOf("pattern4", "pattern5", "pattern6", "pattern
 fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
     /** Last fired action, kept highlighted until another fire or STOP. */
     val selected by vm.runningAction.collectAsState()
+    val paused by vm.paused.collectAsState()
+    val playingPatternId by vm.playingPatternId.collectAsState()
+    val bloomPlaying by vm.bloomPlaying.collectAsState()
     val deviceId by vm.deviceId.collectAsState()
     val catalogReady by Devices.catalogReady.collectAsState()
     val profile = remember(deviceId, catalogReady) { Devices.profile(deviceId) }
@@ -260,29 +265,36 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
 
             Spacer(Modifier.height(12.dp))
 
-            // --------------------------------------------------------- stop all
+            // ------------------------------------------------------ pause/resume
+            val motorBusy = paused || selected != null || playingPatternId != null || bloomPlaying
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
+                    .alpha(if (motorBusy) 1f else 0.45f)
                     .clip(MaterialTheme.shapes.medium)
-                    .background(scheme.error)
-                    .clickable {
-                        vm.stopPattern()
-                        vm.stopBloom()
-                        vm.motorAction("off")
-                    },
+                    .background(if (paused) scheme.primary else scheme.surfaceContainerHigh)
+                    .border(
+                        1.dp,
+                        if (paused) scheme.primary else scheme.outlineVariant,
+                        MaterialTheme.shapes.medium,
+                    )
+                    .clickable(enabled = motorBusy, onClick = { vm.togglePause() }),
             ) {
                 Icon(
-                    Lucide.CircleStop,
-                    contentDescription = null, tint = scheme.onError,
+                    if (paused) Lucide.Play else Lucide.Pause,
+                    contentDescription = null,
+                    tint = if (paused) scheme.onPrimary else scheme.onSurface,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.size(8.dp))
-                Text("STOP", color = scheme.onError,
-                     fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp, letterSpacing = 1.sp)
+                Text(
+                    if (paused) "RESUME" else "PAUSE",
+                    color = if (paused) scheme.onPrimary else scheme.onSurface,
+                    fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp, letterSpacing = 1.sp,
+                )
             }
             Spacer(Modifier.height(8.dp))
         }

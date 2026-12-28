@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -54,7 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.composables.icons.lucide.ChevronLeft
-import com.composables.icons.lucide.CircleStop
+import com.composables.icons.lucide.Pause
+import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.PhoneOff
 import kotlinx.coroutines.delay
@@ -315,6 +317,10 @@ private fun FriendToyBoards(
     profile: dev.toyai.yozakura.data.DeviceProfile? = null,
 ) {
     var selected by remember { mutableStateOf<String?>(null) }
+    // Pause holds the friend's toy mid-action and the same button resumes it.
+    // This is local to the call's board: the friend's phone runs one command at
+    // a time, so "pause" here means stop-and-remember, not freeze a loop.
+    var paused by remember { mutableStateOf(false) }
     var lastFire by remember { mutableStateOf(0L) }
     val lanes = yozakuraLanes()
     val scheme = MaterialTheme.colorScheme
@@ -323,11 +329,27 @@ private fun FriendToyBoards(
     }
 
     fun fire(action: String, force: Boolean = false) {
+        // While paused the toy is held: only "off" may move it, so a stray tap
+        // or dial drag can't un-hold the action the user paused on.
+        if (paused && action != "off") return
         val t = System.currentTimeMillis()
         if (!force && t - lastFire < FIRE_THROTTLE_MS) return
         lastFire = t
         selected = action
         vm.sendToyCommand(action)
+    }
+
+    /** Pause holds the friend's toy (off, selection kept); resume re-fires it. */
+    fun togglePause() {
+        if (paused) {
+            paused = false
+            val held = selected
+            if (held != null) vm.sendToyCommand(held)
+        } else {
+            if (selected == null) return
+            paused = true
+            vm.sendToyCommand("off")
+        }
     }
 
     /** Tap on a grid cell: fire it, or tap the lit one again to stop. */
@@ -415,28 +437,34 @@ private fun FriendToyBoards(
 
     Spacer(Modifier.height(14.dp))
 
-    // ------------------------------------------------------------------ stop all
+    // ------------------------------------------------------------- pause/resume
+    val motorBusy = paused || selected != null
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
         modifier = Modifier
             .fillMaxWidth()
             .height(56.dp)
+            .alpha(if (motorBusy) 1f else 0.45f)
             .clip(MaterialTheme.shapes.medium)
-            .background(scheme.error)
-            .clickable {
-                selected = null
-                vm.sendToyCommand("off")
-            },
+            .background(if (paused) scheme.primary else scheme.surfaceContainerHigh)
+            .border(
+                1.dp,
+                if (paused) scheme.primary else scheme.outlineVariant,
+                MaterialTheme.shapes.medium,
+            )
+            .clickable(enabled = motorBusy, onClick = { togglePause() }),
     ) {
         Icon(
-            Lucide.CircleStop,
-            contentDescription = null, tint = scheme.onError,
+            if (paused) Lucide.Play else Lucide.Pause,
+            contentDescription = null,
+            tint = if (paused) scheme.onPrimary else scheme.onSurface,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.size(8.dp))
         Text(
-            "STOP", color = scheme.onError,
+            if (paused) "RESUME" else "PAUSE",
+            color = if (paused) scheme.onPrimary else scheme.onSurface,
             fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp,
             letterSpacing = 1.sp,
         )

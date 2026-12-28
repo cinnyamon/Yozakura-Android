@@ -3,6 +3,7 @@ package dev.toyai.yozakura.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -385,7 +386,8 @@ internal fun ChatComposer(
     val scheme = MaterialTheme.colorScheme
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
+        // A disabled composer reads as disabled: dimmed pill, dimmed button.
+        modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.55f),
     ) {
         Box(
             Modifier.weight(1f)
