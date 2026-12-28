@@ -47,6 +47,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.toyai.yozakura.ui.CallScreen
+import dev.toyai.yozakura.ui.CharacterProfileScreen
 import dev.toyai.yozakura.ui.ChatListScreen
 import dev.toyai.yozakura.ui.ChatScreen
 import dev.toyai.yozakura.ui.ChatViewModel
@@ -243,6 +244,16 @@ fun YozakuraApp(vm: ChatViewModel) {
                     }
                 }
                 composable("characters") { OverlayBackdrop { CharactersScreen(nav, vm) } }
+                composable("characters/{editId}") { entry ->
+                    OverlayBackdrop {
+                        CharactersScreen(nav, vm, entry.arguments?.getString("editId"))
+                    }
+                }
+                composable("character/{charId}") { entry ->
+                    OverlayBackdrop {
+                        CharacterProfileScreen(nav, vm, entry.arguments?.getString("charId") ?: "")
+                    }
+                }
                 composable("log") { OverlayBackdrop { LogScreen(nav, vm) } }
                 composable("patterns") { OverlayBackdrop { PatternsScreen(nav, vm) } }
                 composable("draw") { OverlayBackdrop { DrawScreen(nav, vm) } }

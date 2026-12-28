@@ -809,22 +809,6 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setCharacter(chatId: String, characterId: String) {
-        if (isDirect) {
-            store.setCharacter(chatId, characterId)
-            messagesByChat.remove(chatId)
-            refreshChats()
-            return
-        }
-        viewModelScope.launch {
-            runCatching {
-                api.post("/api/chats/$chatId/character",
-                    api.json.parseToJsonElement("""{"character":"$characterId"}"""))
-            }.onFailure { setError(it.message) }
-            refreshChats()
-        }
-    }
-
     fun resetChat(chatId: String) {
         if (isDirect) {
             store.reset(chatId)

@@ -96,20 +96,6 @@ class LocalChatStore(context: Context, private val characters: CharacterStore) {
         }
     }
 
-    /** Swap persona and wipe history, mirroring the backend's set_character. */
-    fun setCharacter(id: String, characterId: String) = synchronized(lock) {
-        val list = load()
-        val idx = list.indexOfFirst { it.id == id }
-        if (idx >= 0) {
-            list[idx] = list[idx].copy(
-                characterId = characters.get(characterId).id,
-                messages = emptyList(),
-                updatedAt = System.currentTimeMillis() / 1000.0,
-            )
-            persist(list)
-        }
-    }
-
     /**
      * A deleted custom character's chats fall back to the default persona
      * and start fresh, mirroring the backend. Returns the affected chat ids.

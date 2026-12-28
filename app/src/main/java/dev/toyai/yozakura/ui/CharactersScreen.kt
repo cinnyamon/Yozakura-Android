@@ -39,6 +39,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -108,12 +109,23 @@ private fun parseTags(raw: String): List<String> {
 }
 
 @Composable
-fun CharactersScreen(nav: NavHostController, vm: ChatViewModel) {
+fun CharactersScreen(nav: NavHostController, vm: ChatViewModel, initialEditId: String? = null) {
     val characters by vm.characters.collectAsState()
     var draft by remember { mutableStateOf<CharacterDraft?>(null) }
     var editorKey by remember { mutableStateOf(0) }
 
     BackHandler(enabled = draft != null) { draft = null }
+
+    // Deep link from the companion bio page: open the editor straight on this
+    // character once the roster has loaded.
+    var openedEdit by remember { mutableStateOf(false) }
+    LaunchedEffect(initialEditId, characters) {
+        if (openedEdit || initialEditId == null) return@LaunchedEffect
+        val target = characters.firstOrNull { it.id == initialEditId } ?: return@LaunchedEffect
+        openedEdit = true
+        editorKey++
+        draft = CharacterDraft.from(target)
+    }
 
     val current = draft
     if (current == null) {

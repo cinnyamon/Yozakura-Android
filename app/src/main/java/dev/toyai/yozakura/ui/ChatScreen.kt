@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -40,17 +39,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -76,7 +71,6 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Play
-import com.composables.icons.lucide.PenLine
 import com.composables.icons.lucide.Zap
 import dev.toyai.yozakura.data.Message
 import dev.toyai.yozakura.data.ToolChip
@@ -96,7 +90,6 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
     val streaming by vm.streamingChat.collectAsState()
     val running by vm.runningAction.collectAsState()
     val version by vm.messagesVersion.collectAsState()
-    val characters by vm.characters.collectAsState()
     val deviceId by vm.deviceId.collectAsState()
     val patternHead by vm.patternHead.collectAsState()
     val playingPatternId by vm.playingPatternId.collectAsState()
@@ -107,7 +100,6 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
     val deviceProfile = remember(deviceId, catalogReady) {
         dev.toyai.yozakura.data.Devices.profile(deviceId)
     }
-    var pickerOpen by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
 
     val chat = chats.firstOrNull { it.id == chatId }
@@ -145,7 +137,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { pickerOpen = true }
+                        .clickable { nav.navigate("character/${chat.character.id}") }
                         .padding(vertical = 4.dp),
                 ) {
                     Text(chat.character.name, style = MaterialTheme.typography.titleMedium)
@@ -276,58 +268,6 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
         }
     }
 
-    if (pickerOpen) {
-        AlertDialog(
-            onDismissRequest = { pickerOpen = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            title = { Text("Switch companion", style = MaterialTheme.typography.titleMedium) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    characters.forEach { c ->
-                        Text(
-                            c.name,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (c.id == chat?.character?.id) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.medium)
-                                .clickable {
-                                    vm.setCharacter(chatId, c.id)
-                                    pickerOpen = false
-                                }
-                                .padding(vertical = 12.dp, horizontal = 8.dp),
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .clickable {
-                                pickerOpen = false
-                                nav.navigate("characters")
-                            }
-                            .padding(vertical = 12.dp, horizontal = 8.dp),
-                    ) {
-                        Icon(Lucide.PenLine, contentDescription = null,
-                             tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text("Edit companions",
-                             style = MaterialTheme.typography.labelLarge,
-                             color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { pickerOpen = false }) { Text("Close") }
-            },
-        )
-    }
 }
 
 @Composable

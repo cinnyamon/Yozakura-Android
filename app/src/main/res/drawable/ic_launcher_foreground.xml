@@ -1,32 +1,51 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Five soft sakura petals around a warm lantern core, the same flower
-         as the onboarding hero. Scaled to stay inside the adaptive-icon
-         safe zone on circular and squircle masks alike. -->
-    <group android:scaleX="0.92" android:scaleY="0.92"
-        android:pivotX="54" android:pivotY="54">
-        <group android:rotation="0" android:pivotX="54" android:pivotY="54">
-            <path android:pathData="M54,54 C46.5,41.5 46.5,27 54,19 C61.5,27 61.5,41.5 54,54 Z"
-                android:fillColor="#F584B0"/>
-        </group>
-        <group android:rotation="72" android:pivotX="54" android:pivotY="54">
-            <path android:pathData="M54,54 C46.5,41.5 46.5,27 54,19 C61.5,27 61.5,41.5 54,54 Z"
-                android:fillColor="#F584B0"/>
-        </group>
-        <group android:rotation="144" android:pivotX="54" android:pivotY="54">
-            <path android:pathData="M54,54 C46.5,41.5 46.5,27 54,19 C61.5,27 61.5,41.5 54,54 Z"
-                android:fillColor="#F584B0"/>
-        </group>
-        <group android:rotation="216" android:pivotX="54" android:pivotY="54">
-            <path android:pathData="M54,54 C46.5,41.5 46.5,27 54,19 C61.5,27 61.5,41.5 54,54 Z"
-                android:fillColor="#F584B0"/>
-        </group>
-        <group android:rotation="288" android:pivotX="54" android:pivotY="54">
-            <path android:pathData="M54,54 C46.5,41.5 46.5,27 54,19 C61.5,27 61.5,41.5 54,54 Z"
-                android:fillColor="#F584B0"/>
-        </group>
-        <path android:pathData="M54,45.5 a8.5,8.5 0 1,0 0.01,0 Z" android:fillColor="#FFC978"/>
-        <path android:pathData="M54,51 a3,3 0 1,0 0.01,0 Z" android:fillColor="#FFFFFF"/>
+    <!-- Five sakura petals in the favicon's shape: round ellipse petals,
+         thicker than the old pointed ones, around a visible gold core. The
+         favicon's 24px proportions scaled to 56% of the half-canvas, a
+         touch smaller than the previous icon so circular and squircle
+         masks leave generous padding around the flower. -->
+    <group android:rotation="0" android:pivotX="54" android:pivotY="54">
+        <path android:pathData="M54,24 a8.9,12.7 0 1,0 0.01,0 Z"
+            android:fillColor="#F584B0"/>
+        <!-- Subtle centre vein down the petal, a deeper rose at half alpha so
+             it reads as texture at icon size and disappears at tiny sizes. -->
+        <path android:pathData="M54,28.1 a0.8,8.6 0 1,0 0.01,0 Z"
+            android:fillColor="#D96A97" android:fillAlpha="0.5"/>
     </group>
+    <group android:rotation="72" android:pivotX="54" android:pivotY="54">
+        <path android:pathData="M54,24 a8.9,12.7 0 1,0 0.01,0 Z"
+            android:fillColor="#F584B0"/>
+        <!-- Subtle centre vein down the petal, a deeper rose at half alpha so
+             it reads as texture at icon size and disappears at tiny sizes. -->
+        <path android:pathData="M54,28.1 a0.8,8.6 0 1,0 0.01,0 Z"
+            android:fillColor="#D96A97" android:fillAlpha="0.5"/>
+    </group>
+    <group android:rotation="144" android:pivotX="54" android:pivotY="54">
+        <path android:pathData="M54,24 a8.9,12.7 0 1,0 0.01,0 Z"
+            android:fillColor="#F584B0"/>
+        <!-- Subtle centre vein down the petal, a deeper rose at half alpha so
+             it reads as texture at icon size and disappears at tiny sizes. -->
+        <path android:pathData="M54,28.1 a0.8,8.6 0 1,0 0.01,0 Z"
+            android:fillColor="#D96A97" android:fillAlpha="0.5"/>
+    </group>
+    <group android:rotation="216" android:pivotX="54" android:pivotY="54">
+        <path android:pathData="M54,24 a8.9,12.7 0 1,0 0.01,0 Z"
+            android:fillColor="#F584B0"/>
+        <!-- Subtle centre vein down the petal, a deeper rose at half alpha so
+             it reads as texture at icon size and disappears at tiny sizes. -->
+        <path android:pathData="M54,28.1 a0.8,8.6 0 1,0 0.01,0 Z"
+            android:fillColor="#D96A97" android:fillAlpha="0.5"/>
+    </group>
+    <group android:rotation="288" android:pivotX="54" android:pivotY="54">
+        <path android:pathData="M54,24 a8.9,12.7 0 1,0 0.01,0 Z"
+            android:fillColor="#F584B0"/>
+        <!-- Subtle centre vein down the petal, a deeper rose at half alpha so
+             it reads as texture at icon size and disappears at tiny sizes. -->
+        <path android:pathData="M54,28.1 a0.8,8.6 0 1,0 0.01,0 Z"
+            android:fillColor="#D96A97" android:fillAlpha="0.5"/>
+    </group>
+    <path android:pathData="M54,54 m0,-5.8 a5.8,5.8 0 1,0 0.01,0 Z"
+        android:fillColor="#E9B44C"/>
 </vector>
