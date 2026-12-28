@@ -139,7 +139,9 @@ class LocalChatStore(context: Context, private val characters: CharacterStore) {
             when (m.str("role")) {
                 "user" -> out.add(Message(role = "user", content = m.str("content") ?: ""))
                 "assistant" -> {
-                    val text = m.str("content") ?: ""
+                    // Transcripts saved before the scrubber existed can hold
+                    // text-form tool markup; show the prose without it.
+                    val (text, _) = TextToolCalls.scrub(m.str("content") ?: "")
                     val tools = m["tool_calls"]?.jsonArray?.map { tcEl ->
                         val tc = tcEl.jsonObject
                         val fn = tc["function"]?.jsonObject

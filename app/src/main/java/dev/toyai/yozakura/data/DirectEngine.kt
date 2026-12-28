@@ -131,8 +131,22 @@ object DirectEngine {
 
             // The transcript never holds the system prompt; it is rebuilt
             // from the character every turn, same as the backend's sessions.
+            // Older transcripts can still hold text-form tool markup from
+            // before the scrubber existed: strip it so the model never sees
+            // itself writing gibberish, and with tools off drop the native
+            // tool history too - the character cannot act on it anyway.
             val messages = mutableListOf<JsonObject>()
-            messages.addAll(history)
+            history.forEach { m ->
+                val role = m["role"]?.jsonPrimitive?.contentOrNull
+                if (!toolsEnabled && role == "tool") return@forEach
+                val map = m.toMutableMap()
+                if (!toolsEnabled) map.remove("tool_calls")
+                val text = map["content"]?.jsonPrimitive?.contentOrNull
+                if (text != null && text.contains(TextToolCalls.OPEN_MARKER)) {
+                    map["content"] = JsonPrimitive(TextToolCalls.scrub(text).first)
+                }
+                messages.add(JsonObject(map))
+            }
             messages.add(buildJsonObject {
                 put("role", JsonPrimitive("user"))
                 put("content", JsonPrimitive(userText))
@@ -167,6 +181,9 @@ object DirectEngine {
                 }
                 val toolCalls = sortedMapOf<Int, ToolCallSlot>()
                 var content = ""
+                // Withhold any tail that could still turn out to be a
+                // text-form tool call so the markup never flashes on screen.
+                val filter = TextToolCalls.StreamFilter()
                 val request = Request.Builder().url(url)
                     .post(payload.toString().toRequestBody("application/json".toMediaType()))
                     .build()
@@ -198,24 +215,51 @@ object DirectEngine {
                             }
                             val piece = delta["content"]?.jsonPrimitive?.contentOrNull
                             if (!piece.isNullOrEmpty()) {
-                                content += piece
-                                onEvent(buildJsonObject {
-                                    put("type", JsonPrimitive("text"))
-                                    put("content", JsonPrimitive(piece))
-                                })
+                                val visible = filter.feed(piece)
+                                if (visible.isNotEmpty()) {
+                                    content += visible
+                                    onEvent(buildJsonObject {
+                                        put("type", JsonPrimitive("text"))
+                                        put("content", JsonPrimitive(visible))
+                                    })
+                                }
                             }
                         }
                     }
                 }
+                // Whatever the filter still holds was a marker prefix or a
+                // truncated block: prose is shown, truncated markup is not.
+                val tail = filter.finish()
+                if (tail.isNotEmpty()) {
+                    content += tail
+                    onEvent(buildJsonObject {
+                        put("type", JsonPrimitive("text"))
+                        put("content", JsonPrimitive(tail))
+                    })
+                }
 
-                // Vet the completed reply before persisting it. The UI already
-                // streamed the raw text and receives a `vetted` event with the
-                // replacement (disclaimers stripped or harm blocked); the
-                // transcript stores the clean version.
-                var finalContent = content
-                if (content.isNotEmpty()) {
-                    val (clean, _) = Vetting.vet(content)
-                    if (clean != content) {
+                // Strip any text-form tool call that slipped past the stream
+                // filter, then vet the completed reply before persisting it.
+                // The UI already streamed the prose and receives a `vetted`
+                // event with the replacement (disclaimers stripped or harm
+                // blocked); the transcript stores the clean version.
+                val (stripped, textCalls) = TextToolCalls.scrub(content)
+                // A server that did not parse the template fell back to
+                // writing the calls as text; with tools on, recover them so
+                // the toy still moves. With tools off they are dropped, and
+                // the filter kept them off the screen.
+                if (toolCalls.isEmpty() && toolsEnabled) {
+                    textCalls.forEachIndexed { i, c ->
+                        toolCalls[i] = ToolCallSlot().apply {
+                            name = c.name
+                            arguments = c.arguments
+                        }
+                    }
+                }
+                var finalContent = stripped
+                if (finalContent.isNotEmpty()) {
+                    val (clean, _) = Vetting.vet(finalContent)
+                    if (clean != finalContent) {
                         onEvent(buildJsonObject {
                             put("type", JsonPrimitive("vetted"))
                             put("content", JsonPrimitive(clean))
