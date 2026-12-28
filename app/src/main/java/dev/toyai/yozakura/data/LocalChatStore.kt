@@ -140,8 +140,9 @@ class LocalChatStore(context: Context, private val characters: CharacterStore) {
 
     /**
      * Turn the raw transcript into UI bubbles, mirroring the backend's
-     * ChatSession.history: assistant text bubbles, one tool bubble per tool
-     * call carrying its raw arguments and result.
+     * ChatSession.history: tool calls are merged INTO the assistant bubble
+     * that made them (rendered as chips inside it), never emitted as separate
+     * bubbles. One turn is one message.
      */
     fun history(messages: List<JsonObject>): List<Message> {
         val results = messages
@@ -152,23 +153,22 @@ class LocalChatStore(context: Context, private val characters: CharacterStore) {
             when (m.str("role")) {
                 "user" -> out.add(Message(role = "user", content = m.str("content") ?: ""))
                 "assistant" -> {
-                    m.str("content")?.takeIf { it.isNotEmpty() }?.let {
-                        out.add(Message(role = "assistant", content = it))
-                    }
-                    m["tool_calls"]?.jsonArray?.forEach { tcEl ->
+                    val text = m.str("content") ?: ""
+                    val tools = m["tool_calls"]?.jsonArray?.map { tcEl ->
                         val tc = tcEl.jsonObject
                         val fn = tc["function"]?.jsonObject
                         val raw = fn?.str("arguments") ?: ""
                         val args = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
-                        out.add(
-                            Message(
-                                role = "tool",
-                                name = fn?.str("name"),
-                                args = raw,
-                                commands = previewCommands(fn?.str("name"), args),
-                                result = results[tc.str("id")],
-                            )
+                        ToolChip(
+                            id = tc.str("id"),
+                            name = fn?.str("name"),
+                            args = raw,
+                            commands = previewCommands(fn?.str("name"), args),
+                            result = results[tc.str("id")],
                         )
+                    } ?: emptyList()
+                    if (text.isNotEmpty() || tools.isNotEmpty()) {
+                        out.add(Message(role = "assistant", content = text, tools = tools))
                     }
                 }
                 else -> {} // system and stray tool messages render nowhere

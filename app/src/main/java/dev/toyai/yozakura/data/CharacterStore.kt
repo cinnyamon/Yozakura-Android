@@ -154,9 +154,17 @@ class CharacterStore(context: Context) {
         greeting: String,
         systemPrompt: String,
         temperature: Float,
+        tagline: String = "",
+        tags: List<String> = emptyList(),
+        patternTools: Boolean = true,
         avatarUri: Uri? = null,
         removeAvatar: Boolean = false,
     ): LocalCharacter = synchronized(lock) {
+        val cleanTagline = tagline.trim()
+        if (cleanTagline.length > TAGLINE_MAX) {
+            throw IllegalArgumentException("tagline must be at most $TAGLINE_MAX characters")
+        }
+        val cleanTags = cleanTags(tags)
         val list = load()
         val characterId = id ?: newId(name, list)
         val existing = list.firstOrNull { it.id == characterId }
@@ -175,11 +183,33 @@ class CharacterStore(context: Context) {
             systemPrompt = systemPrompt.trim(),
             temperature = temperature.coerceIn(0f, 1.5f),
             avatar = avatar,
+            tagline = cleanTagline,
+            tags = cleanTags,
+            patternTools = patternTools,
         )
         val idx = list.indexOfFirst { it.id == characterId }
         if (idx >= 0) list[idx] = cleaned else list.add(cleaned)
         persist(list)
         cleaned
+    }
+
+    /** Lowercase, trim, cap each tag, drop duplicates and empties, cap the count. */
+    private fun cleanTags(raw: List<String>): List<String> {
+        val out = mutableListOf<String>()
+        for (tag in raw) {
+            val clean = tag.trim().lowercase().take(TAG_MAX)
+            if (clean.isNotEmpty() && clean !in out) out.add(clean)
+            if (out.size > TAGS_MAX) {
+                throw IllegalArgumentException("at most $TAGS_MAX tags")
+            }
+        }
+        return out
+    }
+
+    companion object {
+        const val TAGLINE_MAX = 80
+        const val TAG_MAX = 24
+        const val TAGS_MAX = 6
     }
 
     /** Remove an override so a built-in returns to its shipped persona. */

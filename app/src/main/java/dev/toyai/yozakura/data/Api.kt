@@ -31,6 +31,9 @@ data class CharacterInfo(
     val temperature: Float = 0.6f,
     val builtin: Boolean = true,
     val customized: Boolean = false,
+    val tagline: String = "",
+    val tags: List<String> = emptyList(),
+    @SerialName("pattern_tools") val patternTools: Boolean = true,
 )
 
 @Serializable
@@ -42,15 +45,30 @@ data class ChatInfo(
     val character: CharacterInfo,
 )
 
-/** One UI bubble. Tool messages carry name/args/result instead of content. */
+/**
+ * One tool call riding inside the assistant bubble that made it, rendered as
+ * a compact chip card. One turn is one message: the words and the tool call
+ * live together, never as separate bubbles.
+ */
+@Serializable
+data class ToolChip(
+    val id: String? = null,
+    val name: String? = null,
+    val args: String? = null,
+    val commands: List<String> = emptyList(),
+    val result: String? = null,
+)
+
+/** One UI bubble. [tools] are the motor calls made inside this same message. */
 @Serializable
 data class Message(
-    val role: String,                       // "user" | "assistant" | "tool"
+    val role: String,                       // "user" | "assistant"
     val content: String = "",
     val name: String? = null,
     val args: String? = null,
     val commands: List<String> = emptyList(),
     val result: String? = null,
+    val tools: List<ToolChip> = emptyList(),
 )
 
 @Serializable

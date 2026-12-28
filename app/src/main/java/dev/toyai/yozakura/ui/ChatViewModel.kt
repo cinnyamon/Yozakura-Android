@@ -17,8 +17,10 @@ import dev.toyai.yozakura.data.LocalChatStore
 import dev.toyai.yozakura.data.Message
 import dev.toyai.yozakura.data.PatternLibrary
 import dev.toyai.yozakura.data.PatternSchedule
+import dev.toyai.yozakura.data.PromptLayers
 import dev.toyai.yozakura.data.SavedPattern
 import dev.toyai.yozakura.data.ToyBle
+import dev.toyai.yozakura.data.ToolChip
 import dev.toyai.yozakura.data.buildPatternSchedule
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -31,11 +33,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.HashMap
 
 /** One ApiClient for the whole app; baseUrl is re-applied from settings at startup. */
 object ServiceLocator {
@@ -86,6 +90,24 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     val messagesVersion = MutableStateFlow(0)          // bump to notify screens
     val streamingChat = MutableStateFlow<String?>(null)
     val error = MutableStateFlow<String?>(null)
+
+    /**
+     * Messages typed while a turn is in flight, per chat: they wait as
+     * translucent bubbles at the bottom of the list and go out, one at a
+     * time, as soon as the reply they were queued behind lands.
+     */
+    private val queues = HashMap<String, ArrayDeque<String>>()
+    val queued = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+
+    /** Record a failure and raise the top toast for it. */
+    private fun setError(message: String?) {
+        error.value = message
+        if (!message.isNullOrBlank()) TopToast.show(message, error = true)
+    }
+
+    private fun bumpQueued() {
+        queued.value = queues.mapValues { (_, q) -> q.toList() }
+    }
 
     /**
      * The failure of the most recent turn, as (chatId, message): shown inside
@@ -256,9 +278,9 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                 val ok = runCatching { loadEverything() }.isSuccess
                 if (ok) return@launch
                 if (attempt == 0) kotlinx.coroutines.delay(2000)
-                else error.value = if (isDirect)
+                else setError(if (isDirect)
                     "Could not reach the model server. Check Setup."
-                else "Could not reach the server. Check Setup."
+                else "Could not reach the server. Check Setup.")
             }
         }
     }
@@ -292,12 +314,16 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     private fun characterPayload(
         name: String, description: String, greeting: String,
         systemPrompt: String, temperature: Float,
+        tagline: String, tags: List<String>, patternTools: Boolean,
     ): JsonObject = buildJsonObject {
         put("name", JsonPrimitive(name.trim()))
         put("description", JsonPrimitive(description.trim()))
         put("greeting", JsonPrimitive(greeting.trim()))
         put("system_prompt", JsonPrimitive(systemPrompt.trim()))
         put("temperature", JsonPrimitive(temperature))
+        put("tagline", JsonPrimitive(tagline.trim()))
+        put("tags", buildJsonArray { tags.forEach { add(JsonPrimitive(it)) } })
+        put("pattern_tools", JsonPrimitive(patternTools))
     }
 
     /**
@@ -312,6 +338,9 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         greeting: String,
         systemPrompt: String,
         temperature: Float,
+        tagline: String = "",
+        tags: List<String> = emptyList(),
+        patternTools: Boolean = true,
         avatarUri: android.net.Uri? = null,
         removeAvatar: Boolean = false,
         onDone: (String?) -> Unit,
@@ -320,10 +349,16 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             name.isBlank() -> "name is required"
             name.trim().length > 60 -> "name must be at most 60 characters"
             description.trim().length > 200 -> "description must be at most 200 characters"
+            tagline.trim().length > CharacterStore.TAGLINE_MAX ->
+                "tagline must be at most ${CharacterStore.TAGLINE_MAX} characters"
+            tags.size > CharacterStore.TAGS_MAX ->
+                "at most ${CharacterStore.TAGS_MAX} tags"
+            tags.any { it.trim().length > CharacterStore.TAG_MAX } ->
+                "each tag must be at most ${CharacterStore.TAG_MAX} characters"
             greeting.trim().length > 2000 -> "greeting must be at most 2000 characters"
-            systemPrompt.isBlank() -> "system prompt is required"
+            systemPrompt.isBlank() -> "definition is required"
             systemPrompt.trim().length > 12000 ->
-                "system prompt must be at most 12000 characters"
+                "definition must be at most 12000 characters"
             temperature.isNaN() || temperature !in 0f..1.5f ->
                 "temperature must be between 0.0 and 1.5"
             else -> null
@@ -335,6 +370,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         if (isDirect) {
             runCatching {
                 characterStore.save(id, name, description, greeting, systemPrompt, temperature,
+                    tagline = tagline, tags = tags, patternTools = patternTools,
                     avatarUri = avatarUri, removeAvatar = removeAvatar)
                 characters.value = characterStore.allInfo()
                 refreshChats(clearError = false)
@@ -344,7 +380,10 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             runCatching {
-                val payload = characterPayload(name, description, greeting, systemPrompt, temperature)
+                val payload = characterPayload(
+                    name, description, greeting, systemPrompt, temperature,
+                    tagline, tags, patternTools,
+                )
                 val created = id == null
                 val response = if (created) api.post("/api/characters", payload)
                     else api.put("/api/characters/$id", payload)
@@ -451,7 +490,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching { fetchChats(clearError) }
                 .onSuccess { primeMessageCaches(it) }
-                .onFailure { error.value = it.message }
+                .onFailure { setError(it.message) }
         }
     }
 
@@ -478,11 +517,22 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                         args = o["args"]?.jsonPrimitive?.content,
                         commands = o["commands"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList(),
                         result = o["result"]?.jsonPrimitive?.content,
+                        tools = o["tools"]?.jsonArray?.map { tEl ->
+                            val t = tEl.jsonObject
+                            ToolChip(
+                                id = t["id"]?.jsonPrimitive?.content,
+                                name = t["name"]?.jsonPrimitive?.content,
+                                args = t["args"]?.jsonPrimitive?.content,
+                                commands = t["commands"]?.jsonArray?.map { it.jsonPrimitive.content }
+                                    ?: emptyList(),
+                                result = t["result"]?.jsonPrimitive?.content,
+                            )
+                        } ?: emptyList(),
                     )
                 }
                 messagesByChat[chatId] = msgs.toMutableList()
                 bumped
-            }.onFailure { error.value = it.message }
+            }.onFailure { setError(it.message) }
         }
     }
 
@@ -490,8 +540,41 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     /** Per-turn stream state, shared by both modes' event handlers. */
     private class Turn(var openAssistant: Boolean = false)
 
+    /** Hold [text] for this chat until the current turn finishes. */
+    fun enqueueMessage(chatId: String, text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val q = queues.getOrPut(chatId) { ArrayDeque() }
+        if (q.size >= QUEUE_MAX) {
+            TopToast.show("The queue holds $QUEUE_MAX messages - let this one land first.")
+            return
+        }
+        q.addLast(clean)
+        bumpQueued()
+    }
+
+    /** Remove one queued message again (long-press on its bubble). */
+    fun dropQueued(chatId: String, index: Int) {
+        val q = queues[chatId] ?: return
+        if (index in q.indices) {
+            q.removeAt(index)
+            bumpQueued()
+        }
+    }
+
     fun send(chatId: String, text: String) {
-        if (text.isBlank() || streamingChat.value != null) return
+        if (text.isBlank()) return
+        if (streamingChat.value != null) {
+            // While the AI talks, a send becomes a queued bubble instead of a
+            // second concurrent turn; it goes out when this reply lands.
+            enqueueMessage(chatId, text)
+            return
+        }
+        startTurn(chatId, text)
+    }
+
+    /** One turn, start to finish: bubbles, the stream, the watchdog. */
+    private fun startTurn(chatId: String, text: String) {
         error.value = null
         // A fresh turn retires this chat's previous error, if any.
         if (turnError.value?.first == chatId) turnError.value = null
@@ -505,36 +588,69 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
         streamingChat.value = chatId
         val turn = Turn(openAssistant = true)
-        val handler: (JsonObject) -> Unit = { event -> handleStreamEvent(list, turn, event) }
+        // A turn finishes exactly once: the engine's own completion or the
+        // silence watchdog below, whichever lands first. Without the guard a
+        // cancelled stream could report in twice and clear a newer turn.
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        var lastEventAt = System.nanoTime()
+        val handler: (JsonObject) -> Unit = { event ->
+            lastEventAt = System.nanoTime()
+            handleStreamEvent(list, turn, event)
+        }
         val done: (String?) -> Unit = { failure ->
-            streamingChat.value = null
-            if (failure == null) {
-                // A turn that never wrote a word (a bare tool call, or a stop)
-                // must not leave its empty reply box behind.
-                list.removeAll { it.role == "assistant" && it.content.isBlank() }
-                bumped
-            }
-            // Refresh first, but never let the refresh's error-clearing wipe
-            // a turn failure: the user must see why nothing came back.
-            refreshChats(clearError = failure == null)
-            if (failure != null) {
-                error.value = failure
-                turnError.value = chatId to failure
+            if (finished.compareAndSet(false, true)) {
+                if (failure != null) {
+                    streamingChat.value = null
+                    // Refresh first, but never let the refresh's error-clearing
+                    // wipe a turn failure: the user must see why nothing came.
+                    refreshChats(clearError = false)
+                    // Toast for the top of the screen, reply box for context.
+                    setError(failure)
+                    turnError.value = chatId to failure
+                } else {
+                    // A turn that never wrote a word (a bare tool call, or a
+                    // stop) must not leave its empty reply box behind - unless
+                    // its chips moved the toy, in which case the bubble stays.
+                    list.removeAll {
+                        it.role == "assistant" && it.content.isBlank() && it.tools.isEmpty()
+                    }
+                    bumped
+                    // The reply landed: release the queue, first in first sent.
+                    // The handoff happens *before* streamingChat is cleared, so
+                    // a send that races it queues up instead of slipping a
+                    // second concurrent turn into the gap.
+                    val next = queues[chatId]?.removeFirst()
+                    if (next != null) {
+                        bumpQueued()
+                        startTurn(chatId, next)
+                    } else {
+                        streamingChat.value = null
+                    }
+                    refreshChats(clearError = true)
+                }
             }
         }
 
-        if (isDirect) {
+        val job: Job = if (isDirect) {
             val stored = store.get(chatId)
             val character = characterStore.get(stored?.characterId)
             DirectEngine.streamChat(
                 scope = viewModelScope,
                 baseUrl = settings.activeModelUrl,
                 model = directModel,
-                systemPrompt = character.systemPrompt,
+                // Hidden platform layers first, creator definition last; the
+                // layers can never be overridden by what the character says.
+                systemPrompt = PromptLayers.assembleSystem(
+                    definition = character.systemPrompt,
+                    patternTools = character.patternTools,
+                    tagline = character.tagline,
+                    tags = character.tags,
+                ),
                 temperature = character.temperature,
                 history = stored?.messages ?: emptyList(),
                 userText = text,
                 deviceId = settings.deviceId,
+                toolsEnabled = character.patternTools,
                 onTranscript = { store.saveTranscript(chatId, it) },
                 onEvent = handler,
                 onDone = done,
@@ -557,6 +673,25 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                 onDone = done,
             )
         }
+
+        // Silence watchdog: a turn that stops talking mid-flight (a hung model,
+        // a stream that never closes) would otherwise leave the composer
+        // disabled forever. Toy playback exempts itself, because a long pattern
+        // is quiet by design; only a truly abandoned stream times out.
+        viewModelScope.launch {
+            while (isActive) {
+                delay(5_000)
+                if (finished.get()) return@launch
+                val silentNanos = System.nanoTime() - lastEventAt
+                val toyBusy = playingPatternId.value != null || bloomPlaying.value
+                val limit = if (toyBusy) 5 * 60_000_000_000L else 30_000_000_000L
+                if (silentNanos > limit) {
+                    job.cancel()
+                    done("The model went quiet for too long, so the turn was closed. Send again to retry.")
+                    return@launch
+                }
+            }
+        }
     }
 
     /**
@@ -578,17 +713,23 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                 bumped
             }
             "tool" -> {
-                turn.openAssistant = false
+                // The chip rides inside the reply bubble that made the call:
+                // one turn stays one message, words and tool call together.
                 val commands = event["commands"]?.jsonArray?.map { it.jsonPrimitive.content }
                     ?: emptyList()
-                list.add(
-                    Message(
-                        role = "tool",
-                        name = event["name"]?.jsonPrimitive?.content,
-                        args = event["args"]?.jsonPrimitive?.content,
-                        commands = commands,
-                    )
+                val chip = ToolChip(
+                    id = event["id"]?.jsonPrimitive?.content,
+                    name = event["name"]?.jsonPrimitive?.content,
+                    args = event["args"]?.jsonPrimitive?.content,
+                    commands = commands,
                 )
+                val last = list.lastOrNull()
+                if (turn.openAssistant && last?.role == "assistant") {
+                    list[list.lastIndex] = last.copy(tools = last.tools + chip)
+                } else {
+                    list.add(Message(role = "assistant", tools = listOf(chip)))
+                    turn.openAssistant = true
+                }
                 bumped
                 // The phone owns motor execution in both modes: BLE pulses
                 // from this device, the backend relay only as server fallback.
@@ -604,9 +745,27 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             }
             "tool_result" -> {
                 val result = event["result"]?.jsonPrimitive?.content
-                val idx = list.indexOfLast { it.role == "tool" && it.result == null }
+                val idx = list.indexOfLast { it.role == "assistant" }
                 if (idx >= 0) {
-                    list[idx] = list[idx].copy(result = result)
+                    val msg = list[idx]
+                    val chipIdx = msg.tools.indexOfLast { it.result == null }
+                    if (chipIdx >= 0) {
+                        list[idx] = msg.copy(
+                            tools = msg.tools.toMutableList().also {
+                                it[chipIdx] = it[chipIdx].copy(result = result)
+                            },
+                        )
+                        bumped
+                    }
+                }
+            }
+            "vetted" -> {
+                // Vetting replaced the reply after the fact (a disclaimer was
+                // stripped or harm blocked): swap the bubble to the clean text.
+                val clean = event["content"]?.jsonPrimitive?.content ?: ""
+                val idx = list.indexOfLast { it.role == "assistant" }
+                if (idx >= 0) {
+                    list[idx] = list[idx].copy(content = clean)
                     bumped
                 }
             }
@@ -630,11 +789,13 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                     .jsonObject["chat"]!!
                 val info = api.json.decodeFromJsonElement<ChatInfo>(chat)
                 refreshChats()
-            }.onFailure { error.value = it.message }
+            }.onFailure { setError(it.message) }
         }
     }
 
     fun deleteChat(chatId: String) {
+        queues.remove(chatId)
+        bumpQueued()
         if (isDirect) {
             store.delete(chatId)
             messagesByChat.remove(chatId)
@@ -659,7 +820,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             runCatching {
                 api.post("/api/chats/$chatId/character",
                     api.json.parseToJsonElement("""{"character":"$characterId"}"""))
-            }.onFailure { error.value = it.message }
+            }.onFailure { setError(it.message) }
             refreshChats()
         }
     }
@@ -676,7 +837,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                 api.post("/api/chats/$chatId/reset")
                 messagesByChat.remove(chatId)
                 bumped
-            }.onFailure { error.value = it.message }
+            }.onFailure { setError(it.message) }
         }
     }
 
@@ -731,13 +892,13 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             // Catalog toys are driven only from this phone, and direct mode has
             // no backend: Bluetooth or nothing.
             appendLog(action, "ble", ok = false)
-            error.value = "Motor command failed. Check Bluetooth."
+            setError("Motor command failed. Check Bluetooth.")
         } else {
             val ok = runCatching {
                 api.post("/api/motor", api.json.parseToJsonElement("""{"action":"$action"}"""))
             }.isSuccess
             appendLog(action, "server", ok)
-            if (!ok) error.value = "Motor command failed. Check Setup or Bluetooth."
+            if (!ok) setError("Motor command failed. Check Setup or Bluetooth.")
         }
     }
 
@@ -769,10 +930,6 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
 
     /** Bluetooth status label for the UI, recomputed when screens open. */
     fun bleReady(): Boolean = ToyBle.isReady(getApplication())
-
-    fun stopAll() {
-        motorAction("off")
-    }
 
     // -------------------------------------------------------------- patterns
     /** Saved pattern library, observable so the Patterns screen re-renders. */
@@ -938,19 +1095,25 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     private var heldAction: String? = null
 
     /**
-     * Pause or resume whatever is running. A playing pattern freezes its
-     * timeline and lets the pattern loop turn the motor off; a lone speed or
-     * action is held (motor off) and re-fired on resume.
+     * Pause or resume whatever the toy is doing: a playing pattern freezes its
+     * timeline and lets the pattern loop turn the motor off, a drawn loop freezes
+     * its trail position, and a lone speed or action is held (motor off) and
+     * re-fired on resume. The same button flips back, so pause never loses
+     * state. Does nothing when nothing is running.
      */
     fun togglePause() {
+        val motorBusy = playingPatternId.value != null ||
+            runningAction.value != null || bloomPlaying.value
         if (paused.value) {
             paused.value = false
             val held = heldAction
+            heldAction = null
             if (playingPatternId.value == null && held != null) {
                 runningAction.value = held
                 viewModelScope.launch { dispatchMotor(held) }
             }
         } else {
+            if (!motorBusy) return
             paused.value = true
             if (playingPatternId.value == null) {
                 heldAction = runningAction.value
@@ -1081,8 +1244,20 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         bloomJob = viewModelScope.launch {
             var posMs = fromT.coerceIn(0f, 1f) * dur
             var lastLevel = -1
+            var wasPaused = false
             try {
                 while (isActive) {
+                    if (paused.value) {
+                        // Freeze the trail and forget the held level, so resume
+                        // re-fires whatever level the trail is sitting on.
+                        if (!wasPaused) {
+                            wasPaused = true
+                            lastLevel = -1
+                        }
+                        delay(60L)
+                        continue
+                    }
+                    wasPaused = false
                     val t = (posMs / dur).coerceIn(0f, 0.9999f)
                     bloomHead.value = t
                     val lvl = bloomLevelFor(bloomRadiusAt(p.points, t))
@@ -1117,3 +1292,5 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         if (wasActive) motorAction("off")
     }
 }
+/** How many messages may wait behind the in-flight reply. */
+private const val QUEUE_MAX = 3

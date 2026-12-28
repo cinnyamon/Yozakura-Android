@@ -26,9 +26,9 @@ import java.util.concurrent.TimeUnit
  * Direct mode: talks to any OpenAI-compatible model server (LM Studio,
  * llama-server, ...) with no Yozakura backend in between. Mirrors the
  * backend's chat_stream exactly: same tool schemas, same validation and error
- * strings, same event shapes (text / tool / tool_result), same multi-turn
- * tool loop. Motor calls are validated here and reported as executed over
- * Bluetooth; the ViewModel's event handler does the actual BLE dispatch.
+ * strings, same event shapes (text / tool / tool_result / vetted), one
+ * completion per turn. Motor calls are validated here and reported as executed
+ * over Bluetooth; the ViewModel's event handler does the actual BLE dispatch.
  */
 object DirectEngine {
 
@@ -108,6 +108,7 @@ object DirectEngine {
         history: List<JsonObject>,
         userText: String,
         deviceId: String?,
+        toolsEnabled: Boolean = true,
         onTranscript: (List<JsonObject>) -> Unit,
         onEvent: (JsonObject) -> Unit,
         onDone: (String?) -> Unit,
@@ -117,11 +118,15 @@ object DirectEngine {
             val profile = Devices.profile(deviceId ?: "")
             val catalog = profile?.takeIf { it.isCatalog }
             val actions = catalog?.let { it.actionIds() + "off" } ?: actionsFor(deviceId)
-            val tools = buildTools(
-                actions,
-                lovespouse = deviceId == "lovespouse",
-                hint = catalog?.let { toolHint(it) },
-            )
+            // A character with pattern tools off gets NO tool schemas at all:
+            // it cannot attempt a call, even by accident.
+            val tools: List<JsonObject>? = if (toolsEnabled) {
+                buildTools(
+                    actions,
+                    lovespouse = deviceId == "lovespouse",
+                    hint = catalog?.let { toolHint(it) },
+                )
+            } else null
             val url = baseUrl.trimEnd('/') + "/chat/completions"
 
             // The transcript never holds the system prompt; it is rebuilt
@@ -143,6 +148,9 @@ object DirectEngine {
                 ?: detectLoadedModel(baseUrl)
             if (modelId == null) throw ApiException("No model found on the server. Load one first.")
 
+            // ONE completion per turn: the reply and its tool calls are a
+            // single message and the turn ends after the tools run, so there
+            // is no second reply that could mimic the first.
             while (true) {
                 val payload = buildJsonObject {
                     put("model", JsonPrimitive(modelId))
@@ -150,8 +158,10 @@ object DirectEngine {
                         add(system)
                         messages.forEach { add(it) }
                     })
-                    put("tools", JsonArray(tools))
-                    put("tool_choice", JsonPrimitive("auto"))
+                    if (tools != null) {
+                        put("tools", JsonArray(tools))
+                        put("tool_choice", JsonPrimitive("auto"))
+                    }
                     put("temperature", JsonPrimitive(temperature))
                     put("stream", JsonPrimitive(true))
                 }
@@ -198,11 +208,27 @@ object DirectEngine {
                     }
                 }
 
+                // Vet the completed reply before persisting it. The UI already
+                // streamed the raw text and receives a `vetted` event with the
+                // replacement (disclaimers stripped or harm blocked); the
+                // transcript stores the clean version.
+                var finalContent = content
+                if (content.isNotEmpty()) {
+                    val (clean, _) = Vetting.vet(content)
+                    if (clean != content) {
+                        onEvent(buildJsonObject {
+                            put("type", JsonPrimitive("vetted"))
+                            put("content", JsonPrimitive(clean))
+                        })
+                    }
+                    finalContent = clean
+                }
+
                 if (toolCalls.isNotEmpty()) {
                     val calls = toolCalls.values.toList()
                     messages.add(buildJsonObject {
                         put("role", JsonPrimitive("assistant"))
-                        if (content.isNotEmpty()) put("content", JsonPrimitive(content))
+                        if (finalContent.isNotEmpty()) put("content", JsonPrimitive(finalContent))
                         put("tool_calls", buildJsonArray {
                             calls.forEachIndexed { n, c ->
                                 add(buildJsonObject {
@@ -248,13 +274,16 @@ object DirectEngine {
                         })
                     }
                     onTranscript(messages.toList())
-                    continue   // let the model respond to the tool results
+                    // The tools ran inside this one message: the turn is
+                    // complete. No follow-up completion is requested, so there
+                    // is nothing to mimic the first reply.
+                    break
                 }
 
-                if (content.isNotEmpty()) {
+                if (finalContent.isNotEmpty()) {
                     messages.add(buildJsonObject {
                         put("role", JsonPrimitive("assistant"))
-                        put("content", JsonPrimitive(content))
+                        put("content", JsonPrimitive(finalContent))
                     })
                 }
                 onTranscript(messages.toList())

@@ -74,6 +74,7 @@ internal fun StatusChip(
     label: String,
     color: Color,
     icon: ImageVector? = null,
+    showDot: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -85,10 +86,11 @@ internal fun StatusChip(
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
-        } else {
+            Spacer(Modifier.width(6.dp))
+        } else if (showDot) {
             Box(Modifier.size(6.dp).clip(CircleShape).background(color))
+            Spacer(Modifier.width(6.dp))
         }
-        Spacer(Modifier.width(6.dp))
         Text(
             label, color = color,
             fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,

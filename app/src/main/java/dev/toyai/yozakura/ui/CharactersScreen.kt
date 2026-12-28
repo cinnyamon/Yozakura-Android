@@ -35,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +59,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.PenLine
 import com.composables.icons.lucide.Plus
 import dev.toyai.yozakura.data.CharacterInfo
+import dev.toyai.yozakura.data.CharacterStore
 import kotlin.math.roundToInt
 
 private data class CharacterDraft(
@@ -66,25 +68,43 @@ private data class CharacterDraft(
     val customized: Boolean,
     val name: String,
     val description: String,
+    val tagline: String,
+    val tags: String,
     val greeting: String,
     val systemPrompt: String,
     val temperature: Float,
+    val patternTools: Boolean,
     val avatar: String?,
 ) {
     companion object {
-        fun new() = CharacterDraft(null, false, false, "", "", "", "", 0.6f, null)
+        fun new() = CharacterDraft(
+            null, false, false, "", "", "", "", "", "", 0.6f, true, null,
+        )
         fun from(c: CharacterInfo) = CharacterDraft(
             existingId = c.id,
             isBuiltin = c.builtin,
             customized = c.customized,
             name = c.name,
             description = c.description,
+            tagline = c.tagline,
+            tags = c.tags.joinToString(", "),
             greeting = c.greeting.orEmpty(),
             systemPrompt = c.systemPrompt,
             temperature = c.temperature,
+            patternTools = c.patternTools,
             avatar = c.avatar,
         )
     }
+}
+
+/** Comma separated tag input -> lowercase, trimmed, deduped, capped chips. */
+private fun parseTags(raw: String): List<String> {
+    val out = mutableListOf<String>()
+    for (part in raw.split(',')) {
+        val tag = part.trim().lowercase().take(CharacterStore.TAG_MAX)
+        if (tag.isNotEmpty() && tag !in out) out.add(tag)
+    }
+    return out
 }
 
 @Composable
@@ -160,7 +180,7 @@ private fun CompanionList(
             }
         }
         Text(
-            "Tap a companion to change their greeting or system prompt. Changes apply to new and existing chats.",
+            "Tap a companion to change their greeting or definition. Changes apply to new and existing chats.",
             color = MaterialTheme.colorScheme.muted,
             fontSize = 12.sp, lineHeight = 17.sp,
             modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 14.dp),
@@ -202,6 +222,10 @@ private fun CompanionCard(c: CharacterInfo, vm: ChatViewModel, onClick: () -> Un
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                if (!c.patternTools) {
+                    Spacer(Modifier.width(8.dp))
+                    CharacterTag("No toy", MaterialTheme.colorScheme.muted)
+                }
                 if (!c.builtin) {
                     Spacer(Modifier.width(8.dp))
                     CharacterTag("Custom", MaterialTheme.colorScheme.primary)
@@ -209,6 +233,15 @@ private fun CompanionCard(c: CharacterInfo, vm: ChatViewModel, onClick: () -> Un
                     Spacer(Modifier.width(8.dp))
                     CharacterTag("Edited", MaterialTheme.colorScheme.tertiary)
                 }
+            }
+            if (c.tagline.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    c.tagline,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp, lineHeight = 15.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
             if (c.description.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
@@ -249,9 +282,12 @@ private fun CharacterEditor(
 ) {
     var name by remember { mutableStateOf(initial.name) }
     var description by remember { mutableStateOf(initial.description) }
+    var tagline by remember { mutableStateOf(initial.tagline) }
+    var tagsText by remember { mutableStateOf(initial.tags) }
     var greeting by remember { mutableStateOf(initial.greeting) }
     var systemPrompt by remember { mutableStateOf(initial.systemPrompt) }
     var temperature by remember { mutableStateOf(initial.temperature) }
+    var patternTools by remember { mutableStateOf(initial.patternTools) }
     var nameError by remember { mutableStateOf(false) }
     var promptError by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -277,15 +313,21 @@ private fun CharacterEditor(
         if (c == null) {
             name = ""
             description = ""
+            tagline = ""
+            tagsText = ""
             greeting = ""
             systemPrompt = ""
             temperature = 0.6f
+            patternTools = true
         } else {
             name = c.name + " Copy"
             description = c.description
+            tagline = c.tagline
+            tagsText = c.tags.joinToString(", ")
             greeting = c.greeting.orEmpty()
             systemPrompt = c.systemPrompt
             temperature = c.temperature
+            patternTools = c.patternTools
         }
         nameError = false
         promptError = false
@@ -315,7 +357,7 @@ private fun CharacterEditor(
         }
         Text(
             if (initial.existingId == null) "Give them a name, a voice and the rules they follow."
-            else "Edit who they are and how they speak. The toy tools stay available in every chat.",
+            else "Change who they are and how they speak.",
             color = MaterialTheme.colorScheme.muted,
             fontSize = 12.sp, lineHeight = 17.sp,
             modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 14.dp),
@@ -436,6 +478,57 @@ private fun CharacterEditor(
         Spacer(Modifier.height(12.dp))
 
         OutlinedTextField(
+            value = tagline,
+            onValueChange = { if (it.length <= CharacterStore.TAGLINE_MAX) tagline = it },
+            label = { Text("Tagline") },
+            placeholder = { Text("One line under the name that sets the tone") },
+            singleLine = true,
+            colors = surfaceFieldColors(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = tagsText,
+            onValueChange = { if (it.length <= 200) tagsText = it },
+            label = { Text("Tags") },
+            placeholder = { Text("Comma separated, e.g. teasing, kitsune, fantasy") },
+            singleLine = true,
+            colors = surfaceFieldColors(),
+            supportingText = {
+                val count = parseTags(tagsText).size
+                Text(
+                    if (count > CharacterStore.TAGS_MAX) {
+                        "At most ${CharacterStore.TAGS_MAX} tags"
+                    } else {
+                        "$count / ${CharacterStore.TAGS_MAX}"
+                    },
+                    color = if (count > CharacterStore.TAGS_MAX) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.muted
+                    },
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        val tagPreview = parseTags(tagsText)
+        if (tagPreview.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(top = 6.dp),
+            ) {
+                tagPreview.forEach { t ->
+                    CharacterTag(t, MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        OutlinedTextField(
             value = greeting,
             onValueChange = { if (it.length <= 2000) greeting = it },
             label = { Text("Greeting") },
@@ -455,7 +548,7 @@ private fun CharacterEditor(
                     if (it.isNotBlank()) promptError = false
                 }
             },
-            label = { Text("System prompt") },
+            label = { Text("Definition") },
             placeholder = {
                 Text("You are Mochi, a sleepy shrine fox...\n\nDescribe their personality, how they speak, and how they treat you.")
             },
@@ -466,13 +559,13 @@ private fun CharacterEditor(
             modifier = Modifier.fillMaxWidth().heightIn(min = 170.dp),
         )
         if (promptError) {
-            Text("Write a system prompt so the model knows who to be.",
+            Text("Write a definition so the model knows who to be.",
                  color = MaterialTheme.colorScheme.error,
                  fontSize = 11.sp, lineHeight = 15.sp,
                  modifier = Modifier.padding(start = 4.dp, top = 3.dp))
         } else {
             Text(
-                "Describe their personality, voice and boundaries. You can also say how they use the toy.",
+                "Personality, backstory, speech patterns and rules. Platform safety and roleplay rules are added on top and cannot be changed here.",
                 color = MaterialTheme.colorScheme.muted,
                 fontSize = 11.sp, lineHeight = 15.sp,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp),
@@ -513,6 +606,37 @@ private fun CharacterEditor(
                 Text("1.5", color = MaterialTheme.colorScheme.muted, fontSize = 10.sp)
             }
         }
+        Spacer(Modifier.height(12.dp))
+
+        // Toy control: off means the model never receives motor tool calls in
+        // this character's chats, so it cannot drive the device even by accident.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Toy control", color = MaterialTheme.colorScheme.onSurface,
+                     fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (patternTools)
+                        "They can drive the toy with tool calls while you chat."
+                    else
+                        "No tool calls: they simply converse, with no device control.",
+                    color = MaterialTheme.colorScheme.muted,
+                    fontSize = 11.sp, lineHeight = 15.sp,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Switch(
+                checked = patternTools,
+                onCheckedChange = { patternTools = it },
+                enabled = !saving,
+            )
+        }
         Spacer(Modifier.height(16.dp))
 
         val failure = saveError ?: actionError
@@ -540,6 +664,9 @@ private fun CharacterEditor(
                         greeting = greeting,
                         systemPrompt = systemPrompt,
                         temperature = temperature,
+                        tagline = tagline,
+                        tags = parseTags(tagsText),
+                        patternTools = patternTools,
                         avatarUri = pickedAvatar,
                         removeAvatar = removeAvatar && initial.avatar != null,
                     ) { err ->

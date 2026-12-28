@@ -1,11 +1,17 @@
 package dev.toyai.yozakura.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,29 +62,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronLeft
-import com.composables.icons.lucide.CircleStop
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Pause
+import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.PenLine
 import com.composables.icons.lucide.Zap
 import dev.toyai.yozakura.data.Message
+import dev.toyai.yozakura.data.ToolChip
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.PI
 import kotlin.math.sin
 
+/** One Json instance for the whole screen: tool-arg parsing happens per chip. */
+private val chipArgsJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
 @Composable
 fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
     val chats by vm.chats.collectAsState()
-    val error by vm.error.collectAsState()
     val allTurnError by vm.turnError.collectAsState()
     val streaming by vm.streamingChat.collectAsState()
     val running by vm.runningAction.collectAsState()
@@ -87,6 +101,8 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
     val patternHead by vm.patternHead.collectAsState()
     val playingPatternId by vm.playingPatternId.collectAsState()
     val aiPatternKey by vm.aiPatternKey.collectAsState()
+    val paused by vm.paused.collectAsState()
+    val bloomPlaying by vm.bloomPlaying.collectAsState()
     val catalogReady by dev.toyai.yozakura.data.Devices.catalogReady.collectAsState()
     val deviceProfile = remember(deviceId, catalogReady) {
         dev.toyai.yozakura.data.Devices.profile(deviceId)
@@ -97,6 +113,10 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
     val chat = chats.firstOrNull { it.id == chatId }
     // This chat's own turn failure, if the last turn here did not complete.
     val turnError = allTurnError?.takeIf { it.first == chatId }?.second
+    // Messages typed while the AI was talking: translucent, sticky at the
+    // bottom, released one by one as replies land.
+    val queuedAll by vm.queued.collectAsState()
+    val queuedForChat = queuedAll[chatId] ?: emptyList()
     // Copy on each bump so LazyColumn sees fresh contents, not a mutated list.
     val messages = remember(chatId, version) { vm.messagesOf(chatId).toList() }
     val listState = rememberLazyListState()
@@ -132,24 +152,26 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                 }
             }
             Spacer(Modifier.width(8.dp))
-            val active = streaming != null || running != null
-            IconButton(onClick = { vm.stopAll() }) {
+            // Pause, not stop: it freezes whatever the toy is doing (pattern,
+            // lone speed, drawn loop) and the same button resumes it.
+            val motorBusy = paused || playingPatternId != null || running != null || bloomPlaying
+            IconButton(onClick = { vm.togglePause() }, enabled = motorBusy) {
                 Icon(
-                    Lucide.CircleStop, contentDescription = "Stop",
-                    tint = if (active) MaterialTheme.colorScheme.error
-                           else MaterialTheme.colorScheme.muted.copy(alpha = 0.5f),
+                    if (paused) Lucide.Play else Lucide.Pause,
+                    contentDescription = if (paused) "Resume" else "Pause",
+                    tint = when {
+                        paused -> MaterialTheme.colorScheme.primary
+                        motorBusy -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.muted.copy(alpha = 0.5f)
+                    },
                     modifier = Modifier.size(22.dp),
                 )
             }
         }
 
-        // Setup/connection errors live up here; a failed turn's error is shown
-        // inside the character's reply box instead, so it never appears twice.
-        if (error != null && turnError == null) {
-            Text(error!!, color = MaterialTheme.colorScheme.error,
-                 style = MaterialTheme.typography.bodyMedium,
-                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
-        }
+        // Setup, connection and motor failures speak through the top toast
+        // now; a failed turn's error is shown inside the character's reply
+        // box instead, so it never appears twice.
 
         // messages
         BoxWithConstraints(
@@ -159,7 +181,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
             // messages out of view; this keeps the reader at the bottom.
             ChatStickToBottom(
                 listState = listState,
-                itemCount = messages.size,
+                itemCount = messages.size + queuedForChat.size,
                 availableHeight = maxHeight.value,
                 refreshKey = version,
                 screenKey = chatId,
@@ -179,29 +201,27 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                             // the dots sit inside it and hand over to the words.
                             val waiting =
                                 last && streaming == chatId && msg.content.isBlank()
-                            if (msg.content.isNotBlank() || waiting ||
-                                (last && turnError != null)
+                            if (msg.content.isNotBlank() || msg.tools.isNotEmpty() ||
+                                waiting || (last && turnError != null)
                             ) {
                                 AssistantBubble(
                                     text = msg.content,
+                                    tools = msg.tools,
+                                    profile = deviceProfile,
                                     name = chat?.character?.name ?: "AI",
                                     characterId = chat?.character?.id ?: "",
                                     avatar = chat?.character?.avatar,
                                     avatarRes = vm.avatarResFor(chat?.character?.id ?: ""),
                                     pending = waiting,
+                                    streaming = streaming == chatId,
+                                    patternRunning = playingPatternId != null,
+                                    patternKey = aiPatternKey,
+                                    playhead = patternHead,
                                     failure = if (last) turnError else null,
                                 )
                             }
                         }
-                        else -> {
-                            // The playhead only belongs to the tool card whose
-                            // exact args are the pattern running right now.
-                            val key = msg.args?.trim()
-                            val playhead = if (msg.name == "motor_pattern" &&
-                                playingPatternId != null && key != null && key == aiPatternKey
-                            ) patternHead else null
-                            ToolBubble(msg, deviceProfile, playhead = playhead)
-                        }
+                        else -> {} // nothing else renders: one turn is one bubble
                     }
                 }
                 if (orphanError != null) {
@@ -214,6 +234,14 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                             failure = orphanError,
                         )
                     }
+                }
+                // The queue sticks to the bottom: translucent bubbles that
+                // wait their turn behind the in-flight reply.
+                items(queuedForChat.size) { i ->
+                    QueuedBubble(
+                        text = queuedForChat[i],
+                        onDrop = { vm.dropQueued(chatId, i) },
+                    )
                 }
             }
         }
@@ -237,8 +265,13 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                     vm.send(chatId, draft)
                     draft = ""
                 },
-                enabled = streaming == null,
-                placeholder = "Say something…",
+                // The composer stays alive mid-reply: a send while the AI
+                // talks queues up instead of racing a second turn.
+                placeholder = if (streaming == chatId) {
+                    "Queued until this reply lands"
+                } else {
+                    "Say something…"
+                },
             )
         }
     }
@@ -299,8 +332,9 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
 
 @Composable
 private fun UserBubble(text: String) {
+    val enterA = enterState()
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().alpha(enterA).offset(y = ((1f - enterA) * 10f).dp),
         horizontalArrangement = Arrangement.End,
     ) {
         Box(
@@ -325,6 +359,51 @@ private fun UserBubble(text: String) {
 }
 
 /**
+ * A message typed while the AI was still talking: the same bubble shape, but
+ * translucent and captioned, so it reads as waiting rather than sent. It
+ * sticks to the bottom of the list and goes out when the reply above it
+ * lands; holding it drops it back.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QueuedBubble(text: String, onDrop: () -> Unit) {
+    val enterA = enterState()
+    Row(
+        modifier = Modifier.fillMaxWidth().alpha(enterA).offset(y = ((1f - enterA) * 10f).dp),
+        horizontalArrangement = Arrangement.End,
+    ) {
+        Column(horizontalAlignment = Alignment.End) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 300.dp)
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = 16.dp, topEnd = 16.dp,
+                            bottomStart = 16.dp, bottomEnd = 4.dp,
+                        )
+                    )
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                    .combinedClickable(onClick = {}, onLongClick = onDrop)
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+            ) {
+                Text(
+                    text,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "In Queue",
+                color = MaterialTheme.colorScheme.muted,
+                fontSize = 10.sp, lineHeight = 13.sp,
+                modifier = Modifier.padding(end = 4.dp),
+            )
+        }
+    }
+}
+
+/**
  * The character's reply box. [pending] is true while its turn is still being
  * written and it has no words yet: three dots pulse inside this same bubble,
  * then fade out as the first token lands, so the reply never jumps from a
@@ -334,14 +413,21 @@ private fun UserBubble(text: String) {
 @Composable
 private fun AssistantBubble(
     text: String,
+    tools: List<ToolChip> = emptyList(),
+    profile: dev.toyai.yozakura.data.DeviceProfile? = null,
     name: String,
     characterId: String,
     avatar: String? = null,
     avatarRes: Int? = null,
     pending: Boolean = false,
+    streaming: Boolean = false,
+    patternRunning: Boolean = false,
+    patternKey: String? = null,
+    playhead: Float? = null,
     failure: String? = null,
 ) {
-    Row(modifier = Modifier.fillMaxWidth()) {
+    val enterA = enterState()
+    Row(modifier = Modifier.fillMaxWidth().alpha(enterA).offset(y = ((1f - enterA) * 10f).dp)) {
         CharacterAvatar(name, characterAccent(characterId), size = 30, ring = true,
                         avatar = avatar, avatarRes = avatarRes)
         Spacer(Modifier.width(10.dp))
@@ -377,8 +463,24 @@ private fun AssistantBubble(
                             color = content,
                         )
                     }
+                    // The motor calls this message made ride inside the same
+                    // bubble: one turn is one message, words and chips together.
+                    tools.forEachIndexed { i, chip ->
+                        if (hasText || i > 0) Spacer(Modifier.height(8.dp))
+                        // The playhead only belongs to the chip whose exact
+                        // args are the pattern running right now.
+                        val ph = if (chip.name == "motor_pattern" && patternRunning &&
+                            chip.args?.trim() == patternKey
+                        ) playhead else null
+                        ToolChipCard(
+                            chip = chip,
+                            profile = profile,
+                            playhead = ph,
+                            pending = streaming && chip.result == null,
+                        )
+                    }
                     if (failure != null) {
-                        if (hasText) Spacer(Modifier.height(6.dp))
+                        if (hasText || tools.isNotEmpty()) Spacer(Modifier.height(6.dp))
                         Text(
                             failure,
                             style = MaterialTheme.typography.bodyMedium,
@@ -390,7 +492,7 @@ private fun AssistantBubble(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .alpha(dotsAlpha)
-                                .padding(top = if (hasText || failure != null) 8.dp else 0.dp),
+                                .padding(top = if (hasText || failure != null || tools.isNotEmpty()) 8.dp else 0.dp),
                         ) {
                             TypingDots(content)
                         }
@@ -415,7 +517,8 @@ private fun PendingBubble(
     avatarRes: Int?,
     failure: String?,
 ) {
-    Row(modifier = Modifier.fillMaxWidth()) {
+    val enterA = enterState()
+    Row(modifier = Modifier.fillMaxWidth().alpha(enterA).offset(y = ((1f - enterA) * 10f).dp)) {
         CharacterAvatar(name, characterAccent(characterId), size = 30, ring = true,
                         avatar = avatar, avatarRes = avatarRes)
         Spacer(Modifier.width(10.dp))
@@ -447,6 +550,15 @@ private fun PendingBubble(
             }
         }
     }
+}
+
+/** Every bubble gets its own entrance: a short fade with a small lift. */
+@Composable
+private fun enterState(): Float {
+    var go by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { go = true }
+    val a by animateFloatAsState(targetValue = if (go) 1f else 0f, tween(240), label = "enter")
+    return a
 }
 
 /** Three dots rising and falling one after another: the AI is writing. */
@@ -483,24 +595,26 @@ private fun TypingDots(tint: Color) {
 }
 
 /**
- * A tool call rendered as pure design: just the waveform of what the AI
- * built. All the text lives in the long-press details dialog, so the chat
- * stays quiet and visual.
+ * A tool call rendered inside its assistant bubble as pure design. Collapsed
+ * by default it is just a slim label row, so the chat never fills with
+ * waveform cards; a tap opens the full pattern - steps, waveform and the
+ * result - with a smooth expand that grows the bubble. One turn is one
+ * message: the words above and this chip are the same message.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ToolBubble(
-    msg: Message,
+private fun ToolChipCard(
+    chip: ToolChip,
     profile: dev.toyai.yozakura.data.DeviceProfile? = null,
     playhead: Float? = null,
+    pending: Boolean = false,
 ) {
-    val args = remember(msg.args) {
+    val args = remember(chip.args) {
         runCatching {
-            kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-                .parseToJsonElement(msg.args ?: "{}").jsonObject
+            chipArgsJson.parseToJsonElement(chip.args ?: "{}").jsonObject
         }.getOrNull()
     }
-    val isPattern = msg.name == "motor_pattern"
+    val isPattern = chip.name == "motor_pattern"
     val steps = args?.get("steps")?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
     val intervalMs = (args?.get("interval_seconds")?.jsonPrimitive?.content
         ?.toFloatOrNull() ?: 1f) * 1000f
@@ -510,34 +624,56 @@ private fun ToolBubble(
     val maxIntervalMs = (args?.get("max_interval_seconds")?.jsonPrimitive?.content
         ?.toFloatOrNull() ?: 0f) * 1000f
 
-    val segs = remember(msg.args, profile) {
+    val segs = remember(chip.args, profile) {
         if (isPattern && steps.isNotEmpty()) {
             timelineFor(
                 steps, intervalMs.toLong(),
                 durationMs.toLong().coerceAtLeast(intervalMs.toLong()),
                 randomOrder, maxIntervalMs.toLong(),
-                seed = (msg.args ?: "").hashCode().toLong(),
+                seed = (chip.args ?: "").hashCode().toLong(),
                 profile = profile,
             )
         } else {
             val action = args?.get("action")?.jsonPrimitive?.content
-                ?: msg.commands.firstOrNull()?.substringAfterLast(' ')
+                ?: chip.commands.firstOrNull()?.substringAfterLast(' ')
             actionWave(action ?: "off", compact = true, profile = profile)
         }
     }
-    var details by remember(msg.args) { mutableStateOf(false) }
+    val chips = if (isPattern) steps else listOfNotNull(
+        args?.get("action")?.jsonPrimitive?.content
+            ?: chip.commands.firstOrNull()?.substringAfterLast(' '),
+    )
+    // One-line summary shown in the collapsed header: the run schedule for a
+    // pattern, the action name for a single motor call.
+    val meta = if (isPattern) {
+        buildString {
+            if (durationMs > 0) append(fmtDur(durationMs / 1000f))
+            append(if (durationMs > 0) " · " else "")
+            append("every ").append(fmtDur(intervalMs / 1000f))
+            if (randomOrder) append(" · shuffle")
+        }
+    } else {
+        chips.firstOrNull()?.let { act -> profile?.actionById(act)?.label ?: act } ?: "off"
+    }
+
+    var expanded by remember(chip.id, chip.args) { mutableStateOf(false) }
+    val chevronAngle by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(240),
+        label = "chip-chevron",
+    )
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 40.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
-            .combinedClickable(onClick = {}, onLongClick = { details = true })
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f))
+            .combinedClickable(onClick = { expanded = !expanded })
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Column {
-            // Header: what kind of command this was, plus how long it runs.
+            // Header: always visible - what kind of call this was and a peek
+            // at its schedule, so a collapsed chip still says something.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Lucide.Zap, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary,
                      modifier = Modifier.size(13.dp))
@@ -546,75 +682,64 @@ private fun ToolBubble(
                     if (isPattern) "Pattern" else "Motor",
                     fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(8.dp))
+                if (pending && !expanded) {
+                    // A call still in flight keeps the waiting dots alive even
+                    // while collapsed, so a turn never looks frozen.
+                    TypingDots(MaterialTheme.colorScheme.tertiary)
+                }
+                Text(
+                    meta,
+                    fontSize = 10.sp, lineHeight = 14.sp,
+                    color = MaterialTheme.colorScheme.muted, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (isPattern) {
-                    Text(
-                        buildString {
-                            if (durationMs > 0) append(fmtDur(durationMs / 1000f))
-                            append(if (durationMs > 0) " · " else "")
-                            append("every ").append(fmtDur(intervalMs / 1000f))
-                            if (randomOrder) append(" · shuffle")
-                        },
-                        fontSize = 10.sp, lineHeight = 14.sp,
-                        color = MaterialTheme.colorScheme.muted, maxLines = 1,
-                    )
-                }
+                Icon(
+                    Lucide.ChevronDown,
+                    contentDescription = if (expanded) "Hide pattern" else "Show pattern",
+                    tint = MaterialTheme.colorScheme.muted,
+                    modifier = Modifier.size(15.dp).rotate(chevronAngle),
+                )
             }
-            Spacer(Modifier.height(7.dp))
-            val chips = if (isPattern) steps else listOfNotNull(
-                args?.get("action")?.jsonPrimitive?.content
-                    ?: msg.commands.firstOrNull()?.substringAfterLast(' '),
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxWidth(),
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(
+                    animationSpec = tween(260, easing = FastOutSlowInEasing),
+                ) + fadeIn(tween(200)),
+                exit = shrinkVertically(
+                    animationSpec = tween(200, easing = FastOutSlowInEasing),
+                ) + fadeOut(tween(140)),
             ) {
-                chips.forEach { act -> MiniStepChip(act, profile) }
-            }
-            Spacer(Modifier.height(8.dp))
-            WaveformView(
-                segs = segs,
-                progress = playhead,
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-                tint = if (isPattern) MaterialTheme.colorScheme.primary else Yozakura.Jade,
-            )
-        }
-    }
-
-    if (details) {
-        AlertDialog(
-            onDismissRequest = { details = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            title = { Text(if (isPattern) "Pattern" else "Motor") },
-            text = {
                 Column {
-                    if (isPattern) {
-                        Text(steps.joinToString(", "), style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "every ${fmtDur(intervalMs / 1000f)}" +
-                                (if (durationMs > 0) " · ${fmtDur(durationMs / 1000f)}" else "") +
-                                (if (randomOrder) " · random order" else ""),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.muted,
-                        )
-                    } else {
-                        val action = args?.get("action")?.jsonPrimitive?.content
-                            ?: msg.commands.firstOrNull()?.substringAfterLast(' ')
-                        Text(action ?: "unknown", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(7.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        chips.forEach { act -> MiniStepChip(act, profile) }
                     }
-                    msg.result?.let {
+                    Spacer(Modifier.height(8.dp))
+                    WaveformView(
+                        segs = segs,
+                        progress = playhead,
+                        modifier = Modifier.fillMaxWidth().height(38.dp),
+                        tint = if (isPattern) MaterialTheme.colorScheme.primary else Yozakura.Jade,
+                    )
+                    chip.result?.let {
                         Spacer(Modifier.height(8.dp))
                         Text(it, style = MaterialTheme.typography.bodySmall,
                              color = MaterialTheme.colorScheme.muted)
                     }
+                    if (pending) {
+                        Spacer(Modifier.height(7.dp))
+                        TypingDots(MaterialTheme.colorScheme.tertiary)
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { details = false }) { Text("Close") }
-            },
-        )
+            }
+        }
     }
 }
 

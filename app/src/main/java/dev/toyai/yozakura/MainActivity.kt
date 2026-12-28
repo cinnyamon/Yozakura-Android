@@ -61,6 +61,7 @@ import dev.toyai.yozakura.ui.OnboardingScreen
 import dev.toyai.yozakura.ui.PatternsScreen
 import dev.toyai.yozakura.ui.PlaybackScreen
 import dev.toyai.yozakura.ui.SettingsScreen
+import dev.toyai.yozakura.ui.TopToastHost
 import dev.toyai.yozakura.ui.Yozakura
 import dev.toyai.yozakura.ui.YozakuraTheme
 import dev.toyai.yozakura.ui.muted
@@ -251,6 +252,9 @@ fun YozakuraApp(vm: ChatViewModel) {
                     }
                 }
             }
+            // Transient notices ride above every page, overlays included, so a
+            // failure is never only a red line nobody happens to be looking at.
+            TopToastHost()
         }
     }
 }

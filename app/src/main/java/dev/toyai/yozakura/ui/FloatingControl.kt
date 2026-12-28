@@ -1,5 +1,6 @@
 package dev.toyai.yozakura.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
@@ -22,6 +23,9 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.foundation.background
@@ -106,9 +110,10 @@ private class FloatingCallbacks(
 )
 
 private class OverlayGestures(
-    val onDragBy: (Float, Float) -> Boolean,
+    val onDragBy: (Float, Float, Float, Float) -> Boolean,
     val onDragEnd: (Boolean) -> Unit,
     val onHoldClose: () -> Unit,
+    val onZone: (Boolean) -> Unit,
 )
 
 internal fun floatingWidthFraction(size: String): Float = when (size) {
@@ -315,6 +320,8 @@ object FloatingControl {
     private var root: View? = null
     private var params: WindowManager.LayoutParams? = null
     private var scope: CoroutineScope? = null
+    /** Full-screen, non-touchable window holding the drag-to-dismiss affordance. */
+    private var zoneView: View? = null
     var visible: Boolean = false
         private set
 
@@ -333,6 +340,9 @@ object FloatingControl {
     fun show(context: Context, vm: ChatViewModel) {
         if (visible) return
         if (!canDraw(context)) return
+        snapAnimator?.cancel()
+        snapAnimator = null
+        magnetized = false
         val app = context.applicationContext
         val manager = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val d = app.resources.displayMetrics.density
@@ -379,19 +389,33 @@ object FloatingControl {
         }
 
         card.setOverlayGestures(OverlayGestures(
-            onDragBy = { dx, dy ->
+            onDragBy = { dx, dy, rawX, rawY ->
                 val cur = params
                 if (cur == null) false else {
-                    val vw = root?.width ?: cur.width.coerceAtLeast(1)
                     val vh = root?.height ?: 0
-                    cur.x = (cur.x + dx.toInt()).coerceIn(0, (dm.widthPixels - vw).coerceAtLeast(0))
-                    cur.y = (cur.y + dy.toInt()).coerceIn(0, (dm.heightPixels - vh).coerceAtLeast(0))
-                    runCatching { manager.updateViewLayout(card, cur) }
-                    cur.y + vh >= dm.heightPixels - dp(64)
+                    if (!magnetized) {
+                        val vw = root?.width ?: cur.width.coerceAtLeast(1)
+                        cur.x = (cur.x + dx.toInt()).coerceIn(0, (dm.widthPixels - vw).coerceAtLeast(0))
+                        cur.y = (cur.y + dy.toInt()).coerceIn(0, (dm.heightPixels - vh).coerceAtLeast(0))
+                        runCatching { manager.updateViewLayout(card, cur) }
+                    }
+                    // While magnetized the snap owns the window and the finger
+                    // only decides whether the magnet holds: pull clear of the
+                    // band and the card goes back to following the hand.
+                    rawY >= dm.heightPixels - dp(64) - vh
                 }
             },
             onDragEnd = { close -> if (close) hide() },
             onHoldClose = { hide() },
+            onZone = { near ->
+                if (near) {
+                    showZone()
+                    magnetizeCard()
+                } else {
+                    hideZone()
+                    releaseMagnet()
+                }
+            },
         ))
 
         val added = runCatching { manager.addView(card, p) }.isSuccess
@@ -400,6 +424,37 @@ object FloatingControl {
         root = card
         params = p
         visible = true
+
+        // The dismiss affordance lives in its own full-screen window so the
+        // gradient and the X can span the bottom edge without ever stealing a
+        // touch from the card: it is NOT_TOUCHABLE, and releasing the card
+        // inside the zone is what closes it.
+        val zone = DismissZoneView(app, palette)
+        val zoneParams = WindowManager.LayoutParams(
+            dm.widthPixels,
+            dm.heightPixels,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                // Without this the window is placed under the status bar and
+                // its bottom edge lands below the screen, pushing the affordance
+                // into the gesture pill; NO_LIMITS pins it to the true screen.
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            // Bottom-anchored: a top-anchored overlay is placed under the
+            // status bar, which pushes the window's bottom (and with it the
+            // gradient's dark end and the X) off the bottom of the screen.
+            gravity = Gravity.BOTTOM or Gravity.START
+            x = 0
+            y = 0
+        }
+        if (runCatching { manager.addView(zone, zoneParams) }.isSuccess) {
+            // The zone window lives as long as the card but must not show its
+            // scrim until the drag enters the zone: start it transparent.
+            zone.alpha = 0f
+            zoneView = zone
+        }
 
         // Drive the card from playback state until it is removed. Waveforms
         // are rebuilt only when the pattern/schedule/action changes; head
@@ -485,15 +540,138 @@ object FloatingControl {
         runCatching { windowManager?.updateViewLayout(card, p) }
     }
 
-    /** Remove the floating card. */
+    /** Alpha driver for the zone window; kept so re-entry can cancel it. */
+    private var zoneAlphaAnimator: ValueAnimator? = null
+
+    /** Position driver while the card is magnetized into the X disc. */
+    private var snapAnimator: ValueAnimator? = null
+
+    /** True while the card is committed to the disc instead of the finger. */
+    private var magnetized = false
+
+    private fun dpOf(context: Context, v: Int) =
+        (v * context.resources.displayMetrics.density).toInt()
+
+    /**
+     * Pull the card into the X disc with a short overshoot while the disc
+     * grows beneath it: the commit to "release closes" should feel like the
+     * card docking into a target, not a silent hand-off. The spring-like
+     * overshoot is interruptible by pulling the finger back out of the band.
+     */
+    private fun magnetizeCard() {
+        val manager = windowManager ?: return
+        val card = root ?: return
+        val p = params ?: return
+        val dm = card.context.resources.displayMetrics
+        magnetized = true
+        val startX = p.x.toFloat()
+        val startY = p.y.toFloat()
+        val targetX = ((dm.widthPixels - card.width) / 2f)
+            .coerceIn(0f, (dm.widthPixels - card.width).toFloat().coerceAtLeast(0f))
+        // Disc centre, in screen coordinates: read where the zone window
+        // actually landed instead of recomputing it. WMS places overlay
+        // windows with insets a recomputation gets wrong, and the card must
+        // dock onto the disc as drawn, not as assumed.
+        val zone = zoneView
+        val discCenterY = if (zone != null) {
+            val loc = IntArray(2)
+            zone.getLocationOnScreen(loc)
+            loc[1] + zone.height - dpOf(card.context, 54) - dpOf(card.context, 25)
+        } else {
+            dm.heightPixels - dpOf(card.context, 54) - dpOf(card.context, 25)
+        }
+        val targetY = (discCenterY - card.height / 2f)
+            .coerceIn(0f, (dm.heightPixels - card.height).toFloat().coerceAtLeast(0f))
+        snapAnimator?.cancel()
+        snapAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 300
+            interpolator = OvershootInterpolator(1.3f)
+            addUpdateListener {
+                val t = it.animatedValue as Float
+                p.x = (startX + (targetX - startX) * t).toInt()
+                p.y = (startY + (targetY - startY) * t).toInt()
+                runCatching { manager.updateViewLayout(card, p) }
+            }
+            start()
+        }
+        (zoneView as? DismissZoneView)?.animateScaleTo(DISC_SNAP_SCALE)
+    }
+
+    /** Hand position control back to the finger; the disc settles back. */
+    private fun releaseMagnet() {
+        magnetized = false
+        snapAnimator?.cancel()
+        snapAnimator = null
+        (zoneView as? DismissZoneView)?.animateScaleTo(1f)
+    }
+
+    /** Fade the dismiss affordance in: bottom gradient plus the round X. */
+    private fun showZone() {
+        val z = zoneView ?: return
+        zoneAlphaAnimator?.cancel()
+        z.visibility = View.VISIBLE
+        z.alpha = 0f
+        (z as? DismissZoneView)?.xScale = 0.55f
+        // ValueAnimator, not View.animate(): on a bare overlay window the
+        // view's own property animator can silently never tick, which would
+        // leave the zone stuck at alpha 0 - present in dumpsys, invisible.
+        zoneAlphaAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 200
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { z.alpha = it.animatedValue as Float }
+            start()
+        }
+        // The disc's grow-in is owned by magnetizeCard: one continuous
+        // spring to the snap scale instead of two competing pops.
+    }
+
+    /** Fade the dismiss affordance back out when the card leaves the zone. */
+    private fun hideZone() {
+        val z = zoneView ?: return
+        zoneAlphaAnimator?.cancel()
+        val from = z.alpha
+        zoneAlphaAnimator = ValueAnimator.ofFloat(from, 0f).apply {
+            duration = 160
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { z.alpha = it.animatedValue as Float }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    z.visibility = View.GONE
+                }
+            })
+            start()
+        }
+    }
+
+    /**
+     * Close the floating card by absorbing it into the X: the card shrinks
+     * and fades into the disc while the disc and its scrim fade with it, so
+     * the exit retraces the snap that brought them together.
+     */
     fun hide() {
         scope?.cancel()
         scope = null
+        zoneAlphaAnimator?.cancel()
+        zoneAlphaAnimator = null
+        snapAnimator?.cancel()
+        snapAnimator = null
+        magnetized = false
         val manager = windowManager
         val card = root
+        val zone = zoneView
+        zoneView = null
         if (manager != null && card != null) {
             (card as? FloatingCardView)?.setOverlayGestures(null)
-            runCatching { manager.removeView(card) }
+            card.animate().alpha(0f).scaleX(0.85f).scaleY(0.85f)
+                .setDuration(200)
+                .setInterpolator(AccelerateInterpolator())
+                .withEndAction { runCatching { manager.removeView(card) } }
+                .start()
+        }
+        zone?.let { z ->
+            z.animate().alpha(0f).setDuration(200)
+                .withEndAction { runCatching { manager?.removeView(z) } }
+                .start()
         }
         windowManager = null
         root = null
@@ -797,12 +975,20 @@ private class FloatingCardView(context: Context) : LinearLayout(context) {
                     val dy = ev.rawY - lastRawY
                     lastRawX = ev.rawX
                     lastRawY = ev.rawY
-                    val near = g.onDragBy(dx, dy)
+                    val near = g.onDragBy(dx, dy, ev.rawX, ev.rawY)
                     if (near != inCloseZone) {
                         inCloseZone = near
                         alpha = if (near) 0.72f else 1f
-                        hintText = if (near) "Release to close" else null
-                        applyModel()
+                        // The gradient and the round X carry the signal now;
+                        // a light tick confirms the card crossed the zone.
+                        if (near) {
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                        g.onZone(near)
+                        if (hintText != null) {
+                            hintText = null
+                            applyModel()
+                        }
                     }
                     return true
                 }
@@ -850,6 +1036,113 @@ private class FloatingCardView(context: Context) : LinearLayout(context) {
     companion object {
         private const val HOLD_HINT_MS = 500L
         private const val HOLD_CLOSE_MS = 1800L
+    }
+}
+
+/** How much the X disc swells while the card docks into it. */
+private const val DISC_SNAP_SCALE = 1.35f
+
+/**
+ * The drag-to-dismiss affordance for the floating card: a gradient rising
+ * from the bottom of the screen with a round X button hovering above it,
+ * the way other Android floating windows signal "release here to close".
+ * Purely visual - the window is not touchable - so [xScale] can be animated
+ * in with an overshoot while the card keeps every touch it needs.
+ */
+private class DismissZoneView(
+    context: Context,
+    private val palette: FloatingPalette,
+) : View(context) {
+    private val d = resources.displayMetrics.density
+    // No anti-alias: the gradient is axis-aligned stacked slices, and AA
+    // seams would show between them.
+    private val gradientPaint = Paint()
+    private val discPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * d
+        color = palette.stroke
+    }
+    private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 2.4f * d
+        color = palette.text
+    }
+
+    /** Scale of the X disc, animated in with an overshoot when the zone opens. */
+    var xScale: Float = 1f
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    private var scaleAnimator: ValueAnimator? = null
+
+    /**
+     * Spring the disc towards [target]: it grows while the card docks into it
+     * and settles back when the finger pulls away. A ValueAnimator (not
+     * View.animate) so it ticks even on a bare overlay window, and it honours
+     * the system animation scale, so reduced motion collapses it to instant.
+     */
+    fun animateScaleTo(target: Float) {
+        scaleAnimator?.cancel()
+        scaleAnimator = ValueAnimator.ofFloat(xScale, target).apply {
+            duration = 260
+            interpolator = OvershootInterpolator(1.4f)
+            addUpdateListener { xScale = it.animatedValue as Float }
+            start()
+        }
+    }
+
+    private val zoneHeight get() = 190f * d
+
+    private companion object {
+        /** Slices the bottom gradient is stacked from, top to dark. 96 keeps
+         * the per-slice alpha step under ~3, which is invisible even over the
+         * white search bar; 28 banded visibly. */
+        const val GRADIENT_SLICES = 96
+
+        /** Opaque end of the gradient: ~78% black, like a scrim. */
+        const val MAX_GRADIENT_A = 200
+    }
+    private val discRadius get() = 25f * d
+    // Well clear of the gesture pill and the nav bar: the disc must never
+    // sit half-under the system UI at the bottom edge.
+    private val bottomPad get() = 54f * d
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        // Stacked solid-alpha slices rather than a LinearGradient shader: the
+        // shader rectangle silently composited to nothing on some stacks, and
+        // the affordance must never vanish when the card needs it most.
+        val top = h - zoneHeight
+        val sliceH = zoneHeight / GRADIENT_SLICES
+        var i = 0
+        // Integer, contiguous slice boundaries: fractional edges with the
+        // rasterizer's anti-aliasing off would leave a seam line per slice.
+        var y0 = Math.round(top)
+        while (i < GRADIENT_SLICES) {
+            val t = (i + 1f) / GRADIENT_SLICES
+            val a = (MAX_GRADIENT_A * Math.pow(t.toDouble(), 1.7)).toInt()
+            val y1 = Math.round(top + (i + 1) * sliceH)
+            gradientPaint.color = a shl 24
+            canvas.drawRect(0f, y0.toFloat(), w, y1.toFloat(), gradientPaint)
+            y0 = y1
+            i++
+        }
+
+        canvas.save()
+        canvas.translate(w / 2f, h - bottomPad - discRadius)
+        canvas.scale(xScale, xScale)
+        discPaint.color = withAlpha(palette.chip, 242)
+        canvas.drawCircle(0f, 0f, discRadius, discPaint)
+        canvas.drawCircle(0f, 0f, discRadius, ringPaint)
+        val s = 7f * d
+        canvas.drawLine(-s, -s, s, s, glyphPaint)
+        canvas.drawLine(-s, s, s, -s, glyphPaint)
+        canvas.restore()
     }
 }
 

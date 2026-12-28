@@ -35,7 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -196,7 +196,6 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
     val chats by vm.chats.collectAsState()
     val characters by vm.characters.collectAsState()
     val health by vm.health.collectAsState()
-    val error by vm.error.collectAsState()
     val pinned by vm.pinned.collectAsState()
     val msgsVersion by vm.messagesVersion.collectAsState()
     var newChatOpen by remember { mutableStateOf(false) }
@@ -271,11 +270,15 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                     lineHeight = 34.sp,
                     modifier = Modifier.weight(1f),
                 )
-                StatusChip(
-                    label = if (health != null) "Connected" else "Offline",
-                    color = if (health != null) Yozakura.Jade
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                )
+                if (health != null) {
+                    // A plain label now: the model either answers or it does
+                    // not, and failures speak through the top toast instead.
+                    StatusChip(
+                        label = "Model loaded",
+                        color = Yozakura.Jade,
+                        showDot = false,
+                    )
+                }
             }
 
             // Search pill
@@ -316,12 +319,6 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                 if (query.isBlank()) "CHATS" else "RESULTS",
                 modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 6.dp),
             )
-
-            if (error != null) {
-                Text(error!!, color = MaterialTheme.colorScheme.error,
-                     fontSize = 12.sp, lineHeight = 16.sp,
-                     modifier = Modifier.padding(bottom = 6.dp))
-            }
 
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(visible, key = { it.id }) { chat ->
@@ -390,14 +387,18 @@ fun ChatListScreen(nav: NavHostController, vm: ChatViewModel) {
                 .align(Alignment.BottomEnd)
                 .padding(end = 20.dp, bottom = 26.dp),
         ) {
-            FloatingActionButton(
+            ExtendedFloatingActionButton(
                 onClick = { newChatOpen = true },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = CircleShape,
+                shape = RoundedCornerShape(18.dp),
             ) {
-                Icon(Lucide.Plus, contentDescription = "New chat",
-                     modifier = Modifier.size(24.dp))
+                Icon(Lucide.Plus, contentDescription = null,
+                     modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("New", style = MaterialTheme.typography.labelLarge,
+                     fontSize = 15.sp, lineHeight = 20.sp,
+                     fontWeight = FontWeight.SemiBold)
             }
         }
     }

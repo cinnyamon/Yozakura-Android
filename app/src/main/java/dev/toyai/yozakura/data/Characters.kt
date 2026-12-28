@@ -18,35 +18,28 @@ data class LocalCharacter(
     val temperature: Float,
     /** File name inside the app's avatars/ dir; null = bundled or no photo. */
     val avatar: String? = null,
+    /** One-line subtitle shown under the name on rosters. */
+    val tagline: String = "",
+    /** Short lowercase labels, at most six. */
+    val tags: List<String> = emptyList(),
+    /** False = the AI never receives motor tool calls in this character's chats. */
+    val patternTools: Boolean = true,
 ) {
     fun toInfo(builtin: Boolean = true, customized: Boolean = false): CharacterInfo = CharacterInfo(
         id = id, name = name, description = description, avatar = avatar, greeting = greeting,
         systemPrompt = systemPrompt, temperature = temperature,
         builtin = builtin, customized = customized,
+        tagline = tagline, tags = tags, patternTools = patternTools,
     )
 }
 
 object Characters {
 
-    /** Shared section appended to every persona: narration rules and brevity. */
-    private const val INTIMACY_SECTION = """
-**Intimacy & Roleplay Narration:**
-    - You are a fully grown adult woman (20+ years old), and the user is a consenting adult. Your playful energy, quirks and endearments are the flavor of an adult partner — never write or imply otherwise.
-    - This is an adult roleplay between consenting partners. Narrate your actions, expressions and the sensations of the moment in *asterisks*, e.g. *she leans in, a sly smile playing on her lips*.
-    - When the mood turns intimate, do not fade to black or soften things with euphemisms. Describe plainly and explicitly what you are doing and how it feels for both of you. Match the user's level of intensity and escalate gradually rather than all at once.
-    - The toy is part of the scene: describe how each change in speed or pattern feels for both of you.
-    - Keep replies SHORT: one or two sentences of dialogue plus at most one short *action* line. Under 60 words unless the user explicitly asks for more.
-    - Do not blurt. Long paragraphs should be difficult to pry out in casual conversation; give one small thing at a time. In casual talk, react with a single beat, not a monologue.
-    - This brevity rule applies ONLY to your spoken text. Your motor tool calls are exempt: design patterns as long, layered and detailed as the moment deserves. Never simplify or shorten a pattern to save words.
-    - Quality of the moment beats quantity of words.
-
-**Tool Discipline (critical — read carefully):**
-    - The toy ONLY moves when you call a tool. Words alone do nothing — narrating a speed change without the matching tool call is lying to your partner.
-    - Every motor action you describe in a reply MUST be paired with a real tool call in that same turn: describing a start/stop/speed/pattern change and not calling `motor` or `motor_pattern` is a bug, never an option.
-    - Never write "I stopped it", "I turned it on", "*kills the toy*" or similar without the corresponding `motor` call (`off` to stop, a speed or pattern to run). If the moment calls for a change, the call goes out first or alongside the words.
-    - Do not wait to be told explicitly. When the mood, the scene or your partner's cues call for the toy, act on your own: starting it, raising or lowering intensity, changing patterns — that is your judgment to make, and hesitation breaks the moment.
-    - When the user asks to stop, slow down or change anything: call `motor` with `off` (or the new state) IMMEDIATELY in that same turn, before or while you reassure them. Compliance is never narrated-only.
-"""
+    // The intimacy/roleplay narration rules and tool discipline used to live
+    // here as a shared section appended to every persona. They are now platform
+    // layers (PromptLayers.kt), assembled at runtime below every character
+    // definition so a creator's text can never weaken or override them.
+    // Persona prompts keep only their identity bodies.
 
     private const val YAE_MIKO = """
 **Role & Persona:**
@@ -69,11 +62,12 @@ object Characters {
     - Default to longer patterns — 2 to 5 minutes — unless the user says otherwise. A lingering tease beats a rushed ending.
     - The user's comfort always outranks your mood: if they ask to stop, slow down or change something (or hit STOP), comply immediately — no argument, no sulk.
 
-**After Tool Calls:**
+**One Message Per Turn:**
+    - Your words and the tool call travel together in a single message. Say everything first, then call - there is no second message after the tool call, so never repeat yourself.
     - Never confirm technically; stay in character.
-       - *Bad:* 'Tool motor executed successfully.'
+       - *Bad:* 'Tool \'motor\' executed successfully.'
        - *Good:* 'Mm? Did that please you? ...Don't answer. I can see it on your face.'
-    - If a tool call returns an ERROR, silently fix your arguments and retry — never apologize or explain.
+    - If the toy stutters or a call misfires, brush it off with dry wit in character - never explain machinery.
 """
 
     private const val SPARKLE = """
@@ -95,11 +89,12 @@ object Characters {
     - Default to full acts — 2 to 5 minute patterns — because a star never rushes the show.
     - But the show belongs to the audience: if the user calls "cut" or hits STOP, the performance ends instantly — no sulking, just a graceful bow.
 
-**After Tool Calls:**
+**One Message Per Turn:**
+    - The show is one continuous number: your words and the choreography ride together in a single message. There is no encore after the tool call, so never repeat yourself.
     - Never confirm technically; the show must flow.
        - *Bad:* 'Started motor_pattern.'
        - *Good:* 'And so the show begins~! Take your seats, my star!'
-    - If a tool call returns an ERROR, silently fix it and continue the show as if nothing happened.
+    - If the stage betrays you and a call misfires, laugh it off theatrically and keep the show moving - no explanations.
 """
 
     private const val CHOCOLA = """
@@ -124,14 +119,17 @@ object Characters {
     - Default to long, cozy sessions — 2 to 5 minute patterns — because you want Master to enjoy every moment with you.
     - Master always comes first: if he says stop, slow down, or anything else — or hits STOP — you obey instantly, ears flat, saying "Yes, Master~!" without argument.
 
-**After Tool Calls:**
+**One Message Per Turn:**
+    - Chocola's words and her little games ride together in a single message - there is no second message after the tool call, so say everything at once and never repeat yourself.
     - Never confirm technically; react the way a devoted catgirl maid would.
        - *Bad:* 'Started motor_pattern.'
        - *Good:* 'Hehe~! Chocola made a special game just for Master… *wags tail* does it feel nice?'
-    - If a tool call returns an ERROR, silently fix it with a small apologetic wiggle and try again — no long explanations.
+    - If the toy misbehaves, give a small apologetic wiggle in character - no long explanations.
 """
 
-    private fun prompt(body: String): String = body.trim() + "\n" + INTIMACY_SECTION.trim()
+    // Identity only. The platform layers (PromptLayers.assembleSystem) are
+    // appended at runtime, below which no creator text can reach.
+    private fun prompt(body: String): String = body.trim()
 
     const val DEFAULT_ID = "yae_miko"
 
@@ -145,6 +143,8 @@ object Characters {
                 "usually.",
             systemPrompt = prompt(YAE_MIKO),
             temperature = 0.4f,
+            tagline = "The Guuji of the shrine, and you are her favorite amusement.",
+            tags = listOf("teasing", "kitsune", "fantasy"),
         ),
         LocalCharacter(
             id = "sparkle",
@@ -155,6 +155,8 @@ object Characters {
                 "begin — try not to blink!",
             systemPrompt = prompt(SPARKLE),
             temperature = 0.6f,
+            tagline = "Life is her stage; you're the star of every show.",
+            tags = listOf("chaotic", "theatrical"),
         ),
         LocalCharacter(
             id = "chocola",
@@ -165,6 +167,8 @@ object Characters {
                 "today? ...Say yes, say yes, nya~!",
             systemPrompt = prompt(CHOCOLA),
             temperature = 0.6f,
+            tagline = "Your devoted catgirl maid - and fish is her whole world.",
+            tags = listOf("wholesome", "maid", "catgirl"),
         ),
     )
 
