@@ -390,6 +390,8 @@ object FloatingControl {
 
         card.setOverlayGestures(OverlayGestures(
             onDragBy = { dx, dy, rawX, rawY ->
+                lastRawX = rawX
+                lastRawY = rawY
                 val cur = params
                 if (cur == null) false else {
                     val vh = root?.height ?: 0
@@ -400,9 +402,9 @@ object FloatingControl {
                         runCatching { manager.updateViewLayout(card, cur) }
                     }
                     // While magnetized the snap owns the window and the finger
-                    // only decides whether the magnet holds: pull clear of the
-                    // band and the card goes back to following the hand.
-                    rawY >= dm.heightPixels - dp(64) - vh
+                    // only decides whether the magnet holds: leave the region
+                    // and the card goes back to following the hand.
+                    dismissRegionHit(rawX, rawY, dm)
                 }
             },
             onDragEnd = { close -> if (close) hide() },
@@ -442,10 +444,7 @@ object FloatingControl {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            // Bottom-anchored: a top-anchored overlay is placed under the
-            // status bar, which pushes the window's bottom (and with it the
-            // gradient's dark end and the X) off the bottom of the screen.
-            gravity = Gravity.BOTTOM or Gravity.START
+            gravity = Gravity.TOP or Gravity.START
             x = 0
             y = 0
         }
@@ -454,6 +453,20 @@ object FloatingControl {
             // scrim until the drag enters the zone: start it transparent.
             zone.alpha = 0f
             zoneView = zone
+            // Pin the window to the true screen. A top-anchored overlay lands
+            // under the status bar and a bottom-anchored one stops at the nav
+            // bar, either of which leaves the gradient's opaque end short of
+            // the physical screen bottom as a hard cut. Measure where it
+            // actually landed and shift it to y=0; the scrim then starts at
+            // the screen edge and tapers up from there.
+            zone.post {
+                val loc = IntArray(2)
+                zone.getLocationOnScreen(loc)
+                if (loc[1] != 0) {
+                    zoneParams.y -= loc[1]
+                    runCatching { manager.updateViewLayout(zone, zoneParams) }
+                }
+            }
         }
 
         // Drive the card from playback state until it is removed. Waveforms
@@ -549,6 +562,27 @@ object FloatingControl {
     /** True while the card is committed to the disc instead of the finger. */
     private var magnetized = false
 
+    /** Latest finger position, for the magnet release re-grab. */
+    private var lastRawX = 0f
+    private var lastRawY = 0f
+
+    /** Finger offset inside the card when the magnet took over. */
+    private var grabDX = 0f
+    private var grabDY = 0f
+
+    /**
+     * The dismiss region: the bottom center of the screen only. The side
+     * margins are deliberate padding so the card can be parked in a bottom
+     * corner and survives the release; only a drag into the center strip,
+     * where the disc lives, commits to closing.
+     */
+    private fun dismissRegionHit(rawX: Float, rawY: Float, dm: android.util.DisplayMetrics): Boolean {
+        val bandTop = dm.heightPixels - 160f * dm.density
+        return rawY >= bandTop &&
+            rawX >= dm.widthPixels * 0.25f &&
+            rawX <= dm.widthPixels * 0.75f
+    }
+
     private fun dpOf(context: Context, v: Int) =
         (v * context.resources.displayMetrics.density).toInt()
 
@@ -564,6 +598,13 @@ object FloatingControl {
         val p = params ?: return
         val dm = card.context.resources.displayMetrics
         magnetized = true
+        // Remember where the finger sits inside the card right now, so the
+        // release can put the card back under the hand instead of leaving it
+        // stranded on the disc with the finger far away. The layout params are
+        // the truth here: getLocationOnScreen would report the previous
+        // frame's position because updateViewLayout re-lays out async.
+        grabDX = lastRawX - p.x
+        grabDY = lastRawY - p.y
         val startX = p.x.toFloat()
         val startY = p.y.toFloat()
         val targetX = ((dm.widthPixels - card.width) / 2f)
@@ -597,12 +638,26 @@ object FloatingControl {
         (zoneView as? DismissZoneView)?.animateScaleTo(DISC_SNAP_SCALE)
     }
 
-    /** Hand position control back to the finger; the disc settles back. */
+    /**
+     * Hand position control back to the finger; the disc settles back. The
+     * card jumps to the finger at the same offset it had before the magnet
+     * took over, so dragging out of the region never looks like pulling
+     * something from far away.
+     */
     private fun releaseMagnet() {
         magnetized = false
         snapAnimator?.cancel()
         snapAnimator = null
         (zoneView as? DismissZoneView)?.animateScaleTo(1f)
+        val manager = windowManager ?: return
+        val card = root ?: return
+        val p = params ?: return
+        val dm = card.context.resources.displayMetrics
+        p.x = (lastRawX - grabDX).toInt()
+            .coerceIn(0, (dm.widthPixels - card.width).coerceAtLeast(0))
+        p.y = (lastRawY - grabDY).toInt()
+            .coerceIn(0, (dm.heightPixels - card.height).coerceAtLeast(0))
+        runCatching { manager.updateViewLayout(card, p) }
     }
 
     /** Fade the dismiss affordance in: bottom gradient plus the round X. */
