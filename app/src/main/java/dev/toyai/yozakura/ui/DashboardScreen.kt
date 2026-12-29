@@ -55,7 +55,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -64,7 +63,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
-import coil.compose.AsyncImage
 import com.composables.icons.lucide.BluetoothConnected
 import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Play
@@ -622,8 +620,8 @@ internal fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
 }
 
 /**
- * The shared catalog control board: the selected device's photo and its own
- * control groups, every tile showing the wave for its real command byte. Used
+ * The shared catalog control board: the selected device's own control
+ * groups, every tile showing the wave for its real command byte. Used
  * by the Room and by the call screen so both feel like the same toy.
  */
 @Composable
@@ -635,18 +633,6 @@ internal fun CatalogControls(
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        profile.imageUrl?.let { url ->
-            AsyncImage(
-                model = url,
-                contentDescription = profile.name,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(120.dp)
-                    .clip(MaterialTheme.shapes.large),
-            )
-            Spacer(Modifier.height(4.dp))
-        }
         profile.groups.forEach { group ->
             GroupLabel(group.title.uppercase())
             val cols = when {
