@@ -1,0 +1,13 @@
+<resources>
+    <!-- Material You: these follow the wallpaper. -->
+    <color name="sakura_splash_background">@android:color/system_accent1_50</color>
+    <color name="sakura_dynamic_deep">@android:color/system_accent1_600</color>
+    <color name="sakura_dynamic_petal">@android:color/system_accent1_300</color>
+    <color name="sakura_dynamic_pale">@android:color/system_accent1_100</color>
+    <color name="sakura_dynamic_fold">@android:color/system_accent1_700</color>
+    <color name="sakura_dynamic_vein">@android:color/system_accent1_700</color>
+    <color name="sakura_dynamic_fil">@android:color/system_accent1_10</color>
+    <color name="sakura_dynamic_gold">@android:color/system_accent3_300</color>
+    <color name="sakura_dynamic_light">@android:color/system_accent3_100</color>
+    <color name="sakura_dynamic_bronze">@android:color/system_accent3_600</color>
+</resources>

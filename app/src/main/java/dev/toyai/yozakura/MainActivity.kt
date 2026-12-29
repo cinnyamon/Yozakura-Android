@@ -72,6 +72,8 @@ class MainActivity : ComponentActivity() {
     private var vm: ChatViewModel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Sakura bloom over the launch, then the normal theme takes over.
+        installSakuraSplash(savedInstanceState)
         // The app is always dark, even when the system is in light mode, so
         // the system bar icons must always be light as well.
         enableEdgeToEdge(

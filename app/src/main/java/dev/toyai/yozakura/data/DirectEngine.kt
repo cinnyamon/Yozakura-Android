@@ -258,14 +258,15 @@ object DirectEngine {
                 }
                 var finalContent = stripped
                 if (finalContent.isNotEmpty()) {
-                    val (clean, _) = Vetting.vet(finalContent)
-                    if (clean != finalContent) {
-                        onEvent(buildJsonObject {
-                            put("type", JsonPrimitive("vetted"))
-                            put("content", JsonPrimitive(clean))
-                        })
-                    }
-                    finalContent = clean
+                    finalContent = Vetting.vet(finalContent).first
+                }
+                // Whatever the stream showed but the scrub removed (a bare
+                // tool label, leftover markup) is replaced on screen now.
+                if (finalContent != content) {
+                    onEvent(buildJsonObject {
+                        put("type", JsonPrimitive("vetted"))
+                        put("content", JsonPrimitive(finalContent))
+                    })
                 }
 
                 if (toolCalls.isNotEmpty()) {

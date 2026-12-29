@@ -1,0 +1,15 @@
+<resources>
+    <!-- Launcher icon and splash backgrounds. -->
+    <color name="sakura_launcher_background">#FFF5F8</color>
+    <color name="sakura_splash_background">#FFF5F8</color>
+    <!-- ic_sakura_mark_dynamic on phones without Material You: the brand colours. -->
+    <color name="sakura_dynamic_deep">#D63F7C</color>
+    <color name="sakura_dynamic_petal">#F584B0</color>
+    <color name="sakura_dynamic_pale">#FFD3E2</color>
+    <color name="sakura_dynamic_fold">#C22F6C</color>
+    <color name="sakura_dynamic_vein">#C22F6C</color>
+    <color name="sakura_dynamic_fil">#FFF1F5</color>
+    <color name="sakura_dynamic_gold">#E9B44C</color>
+    <color name="sakura_dynamic_light">#FFE09A</color>
+    <color name="sakura_dynamic_bronze">#B97A1E</color>
+</resources>

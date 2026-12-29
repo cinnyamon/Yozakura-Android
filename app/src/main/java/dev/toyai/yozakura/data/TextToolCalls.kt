@@ -46,8 +46,16 @@ object TextToolCalls {
      * marker) are dropped with their remainder, matching what the streaming
      * filter withholds. Returns the prose plus the recovered calls in order.
      */
+    /**
+     * A line that is nothing but a bare tool label, e.g. "motor_pattern:
+     * steps slow-fast, 0.5s each". Some models write the call they just made
+     * (or meant to make) as a visible label instead of keeping it inside the
+     * machinery; as prose it is technical confirmation the layers forbid.
+     */
+    private val LABEL_LINE = Regex("""^\s*\**\s*(motor|motor_pattern)\s*[:=].*$""", RegexOption.IGNORE_CASE)
+
     fun scrub(text: String): Pair<String, List<Call>> {
-        if (!text.contains(OPEN_MARKER)) return text to emptyList()
+        if (!text.contains(OPEN_MARKER)) return dropLabelLines(text) to emptyList()
         val out = StringBuilder()
         val calls = mutableListOf<Call>()
         var pos = 0
@@ -63,7 +71,15 @@ object TextToolCalls {
             parseBody(text.substring(start + OPEN_MARKER.length, end))?.let { calls.add(it) }
             pos = end + CLOSE_MARKER.length
         }
-        return out.toString() to calls
+        return dropLabelLines(out.toString()) to calls
+    }
+
+    /** Removes bare tool-label lines and tidies the blank lines they leave. */
+    private fun dropLabelLines(text: String): String {
+        if (!text.contains(Regex("""(?i)\b(motor|motor_pattern)\s*[:=]"""))) return text
+        val kept = text.split('\n').filterNot { LABEL_LINE.matches(it) }
+        if (kept.size == text.split('\n').size) return text
+        return kept.joinToString("\n").replace(Regex("\n{3,}"), "\n\n")
     }
 
     private fun parseBody(body: String): Call? {

@@ -1,0 +1,10 @@
+<resources>
+    <!-- Needs: implementation("androidx.core:core-splashscreen:1.2.0") -->
+    <style name="Theme.Sakura.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/sakura_splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_sakura_splash</item>
+        <item name="windowSplashScreenAnimationDuration">1000</item>
+        <!-- Change to your app's normal theme. -->
+        <item name="postSplashScreenTheme">@style/Theme.Yozakura</item>
+    </style>
+</resources>
