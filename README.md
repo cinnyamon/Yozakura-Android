@@ -1,16 +1,18 @@
 # Yozakura · Android
 
+<img src="assets/yozakura-icon.png" alt="Yozakura" width="120" />
 
-An open-source companion app that can be used with LoveSpouse compatible toys* and allows for a locally running AI to control said toys. The project aims to allow you to either freely chat with your favorite character or let them control your toy. It works through llama.cpp or through LM-studio so you can download your fav tool enabled model and connect it. Only works on local network for now but tailscale instructions will be available in the future.
+An open-source companion app that can be used with LoveSpouse compatible toys\* and allows for a locally running AI to control said toys. The project aims to allow you to either freely chat with your favorite character or let them control your toy. It works through llama.cpp or through LM-studio so you can download your fav tool enabled model and connect it. Only works on local network for now but tailscale instructions will be available in the future.
 
 This project was done with the help of locally ran AI. So expect some bugs or issues. Also i've build this project for myself and decided to open source it, I only have 1 LoveSpouse toy available which i initially built this project for and then decided on a whim to allow the rest to be connected too. The rest of the device protocols are available thanks to the [Love Spouse Controller](https://github.com/hirusha-adi/love-spouse-controller) project on github.
 
-*untested toys/features
+\*untested toys/features
 
 Package `dev.toyai.yozakura`, minSdk 26, target/compileSdk 35.
 Kotlin + Jetpack Compose
 
 ## Run the Server on your PC (OPTIONAL)
+
 This is only if you want to store the messages as well as the characters on your PC. It's a legacy feature that will eventually be phased out. Used to be good for the time when I only had a web app and wanted to share chats between.
 Go to [Yozakura Server](https://github.com/cinnyamon/Yozakura-Server) and follow the instructions from there.
 
@@ -48,10 +50,10 @@ Grab the latest `Yozakura.apk` from the
 
 Switch families under **Setup → Device**.
 
-| Family | Modes | Notes |
-| --- | --- | --- |
+| Family                                                 | Modes                          | Notes                                    |
+| ------------------------------------------------------ | ------------------------------ | ---------------------------------------- |
 | Personal toy (the one the app was initially built for) | 3 speeds + 6 built-in patterns | MuSe / Galaku / Leten style OEM platform |
-| LoveSpouse | 9 vibration + 5 suction + heat | Generic LoveSpouse-family toys |
+| LoveSpouse                                             | 9 vibration + 5 suction + heat | Generic LoveSpouse-family toys           |
 
 More device families are welcome: add a profile in `data/Devices.kt` and the
 encoder branch in `data/ToyBle.kt`.
@@ -88,11 +90,11 @@ company id  0x00FF
 payload     6d b6 43 ce 97 fe 42 7c  +  3-byte command
 ```
 
-| Action | Command |
-| --- | --- |
-| `speed1` / `speed2` / `speed3` | `e4 9c 6c` / `e7 07 5e` / `e6 8e 4f` |
-| `off` | `e5 15 7d` |
-| `pattern4`..`pattern9` | `e1 31 3b`, `e0 b8 2a`, `e3 23 18`, `e2 aa 09`, `ed 5d f1`, `ec d4 e0` |
+| Action                         | Command                                                                |
+| ------------------------------ | ---------------------------------------------------------------------- |
+| `speed1` / `speed2` / `speed3` | `e4 9c 6c` / `e7 07 5e` / `e6 8e 4f`                                   |
+| `off`                          | `e5 15 7d`                                                             |
+| `pattern4`..`pattern9`         | `e1 31 3b`, `e0 b8 2a`, `e3 23 18`, `e2 aa 09`, `ed 5d f1`, `ec d4 e0` |
 
 `data/ToyBle.kt` builds and advertises these packets: one pulse per command,
 kept live ~260ms so the radio actually emits it, LOW_LATENCY mode, high tx
