@@ -209,13 +209,10 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
             }
         }
 
-        BoxWithConstraints(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        ) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             ChatStickToBottom(
                 listState = listState,
                 itemCount = messages.size,
-                availableHeight = maxHeight.value,
                 screenKey = friendId,
             )
             LazyColumn(
@@ -316,36 +313,41 @@ fun FriendChatScreen(nav: NavHostController, vm: FriendsViewModel, friendId: Str
 /**
  * Keeps a chat list pinned to its newest message. It scrolls once when the
  * list first opens, keeps following while the reader is already near the
- * bottom, and always falls back to the bottom when the keyboard shrinks the
- * list: without that last one the newest messages slide out of view above the
- * keyboard and the reader types above them.
- *
- * [availableHeight] is the list's current height in dp, read from the
- * surrounding BoxWithConstraints, so a shrinking height means the keyboard
- * just opened.
+ * bottom, and snaps to the bottom when the keyboard opens (unless the chat
+ * setting turns that off).
  */
 @Composable
 internal fun ChatStickToBottom(
     listState: LazyListState,
     itemCount: Int,
-    availableHeight: Float,
+    scrollOnIme: Boolean = true,
     refreshKey: Any? = Unit,
     screenKey: Any? = Unit,
 ) {
+    val imeOpen = ImeState.open.value
     var opened by remember(screenKey) { mutableStateOf(false) }
-    var previousHeight by remember(screenKey) { mutableStateOf(0f) }
-    LaunchedEffect(screenKey, refreshKey, itemCount, availableHeight) {
+    var lastIme by remember(screenKey) { mutableStateOf(imeOpen) }
+    LaunchedEffect(screenKey, refreshKey, itemCount) {
         // Wait for the first layout: before it there is nothing to scroll to.
         while (listState.layoutInfo.visibleItemsInfo.isEmpty()) delay(16)
         if (itemCount == 0) return@LaunchedEffect
         val last = itemCount - 1
         val nearBottom =
             listState.layoutInfo.visibleItemsInfo.last().index >= last - 2
-        val keyboardOpened = availableHeight > 0f && availableHeight < previousHeight
-        previousHeight = availableHeight
-        if (!opened || nearBottom || keyboardOpened) {
+        if (!opened || nearBottom) {
             listState.scrollToItem(last)
             opened = true
+        }
+    }
+    LaunchedEffect(imeOpen) {
+        val justOpened = imeOpen && !lastIme
+        lastIme = imeOpen
+        if (justOpened && scrollOnIme && itemCount > 0) {
+            // Let the IME animation settle, then land on the newest message.
+            delay(60)
+            listState.scrollToItem(itemCount - 1)
+            delay(220)
+            listState.scrollToItem(itemCount - 1)
         }
     }
 }

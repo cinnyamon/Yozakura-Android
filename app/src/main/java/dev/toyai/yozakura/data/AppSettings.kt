@@ -110,6 +110,11 @@ class AppSettings(context: Context) {
             ?.takeIf { it != "classic" } ?: "lovespouse"
         set(value) = prefs.edit().putString("device_id", value).apply()
 
+    /** Jump chats to the newest message when the keyboard opens. */
+    var chatScrollOnKeyboard: Boolean
+        get() = prefs.getBoolean("chat_scroll_on_keyboard", true)
+        set(value) = prefs.edit().putBoolean("chat_scroll_on_keyboard", value).apply()
+
     /** LoveSpouse prefix targeting: -1 cycles all families, 0..6 pin one. */
     var lovespousePrefix: Int
         get() = prefs.getInt("lovespouse_prefix", -1)

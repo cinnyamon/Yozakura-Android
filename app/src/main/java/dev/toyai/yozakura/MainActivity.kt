@@ -62,6 +62,7 @@ import dev.toyai.yozakura.ui.DashboardScreen
 import dev.toyai.yozakura.ui.DrawScreen
 import dev.toyai.yozakura.ui.FriendChatScreen
 import dev.toyai.yozakura.ui.FriendsScreen
+import dev.toyai.yozakura.ui.ImeState
 import dev.toyai.yozakura.ui.FriendsViewModel
 import dev.toyai.yozakura.ui.LogScreen
 import dev.toyai.yozakura.ui.OnboardingScreen
@@ -158,9 +159,9 @@ fun YozakuraApp(vm: ChatViewModel) {
     // The bar only exists while no overlay is showing; "root" is the empty
     // base of the detail NavHost, i.e. the pager is the visible thing.
     val onOverlay = backStack?.destination?.route != "root"
-    // The keyboard covers the bar anyway, so reserving its height while the
-    // IME is up would push page content into a black gap above the keyboard.
-    val imeOpen = rememberImeOpen()
+    // Listen for the keyboard without reading its state here: only the bottom
+    // bar and the visible chat react to it, so the pager doesn't recompose.
+    ImeWatcher()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -168,7 +169,9 @@ fun YozakuraApp(vm: ChatViewModel) {
         // so header and composer bands paint behind the status and gesture bars.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (!onOverlay && !imeOpen) {
+            // The keyboard covers the bar anyway, so reserving its height
+            // while the IME is up would push page content into a gap above it.
+            if (!onOverlay && !ImeState.open.value) {
                 // Extend the bar's surface all the way under the system
                 // gesture pill instead of leaving a bare gap at the bottom.
                 NavigationBar(
@@ -294,21 +297,22 @@ private fun OverlayBackdrop(content: @Composable () -> Unit) {
 }
 
 /**
- * True while the soft keyboard is on screen. The listener sits on the window's
- * content frame, which every inset dispatch passes through before reaching
- * Compose, and hands the insets straight back, so nothing else sees a change.
+ * Watches the soft keyboard without subscribing this composable to its state.
+ * The listener sits on the window's content frame, which every inset dispatch
+ * passes through before reaching Compose, and hands the insets straight back.
  */
 @Composable
-private fun rememberImeOpen(): Boolean {
+private fun ImeWatcher() {
     val root = LocalView.current.rootView
     val content = remember(root) { root.findViewById<View>(android.R.id.content) }
-    val open = remember { mutableStateOf(false) }
     DisposableEffect(content) {
         val listener = ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
-            open.value = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom > 0
+            val open = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom > 0
+            if (dev.toyai.yozakura.ui.ImeState.open.value != open) {
+                dev.toyai.yozakura.ui.ImeState.open.value = open
+            }
             insets
         }
         onDispose { ViewCompat.setOnApplyWindowInsetsListener(content, null) }
     }
-    return open.value
 }

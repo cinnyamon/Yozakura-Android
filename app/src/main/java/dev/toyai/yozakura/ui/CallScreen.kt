@@ -199,13 +199,12 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
 
             if (tab == 0) {
                 // --------------------------------------------------------- chat
-                BoxWithConstraints(
+                Box(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 ) {
                     ChatStickToBottom(
                         listState = listState,
                         itemCount = messages.size,
-                        availableHeight = maxHeight.value,
                         // A fresh Chat tab always opens on the newest message.
                         screenKey = peerId to tab,
                     )

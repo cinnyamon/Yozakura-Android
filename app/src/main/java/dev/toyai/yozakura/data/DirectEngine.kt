@@ -242,6 +242,7 @@ object DirectEngine {
                 }
                 val toolCalls = sortedMapOf<Int, ToolCallSlot>()
                 var content = ""
+                var shown = ""
                 // Withhold any tail that could still turn out to be a
                 // text-form tool call so the markup never flashes on screen.
                 val filter = TextToolCalls.StreamFilter()
@@ -274,11 +275,24 @@ object DirectEngine {
                                         ?.let { slot.arguments += it }
                                 }
                             }
+                            // Thinking models stream their reasoning first;
+                            // show it live, then replace with the clean reply
+                            // once the answer is vetted.
+                            val thought = delta["reasoning_content"]?.jsonPrimitive?.contentOrNull
+                                ?: delta["reasoning"]?.jsonPrimitive?.contentOrNull
+                            if (!thought.isNullOrEmpty()) {
+                                shown += thought
+                                onEvent(buildJsonObject {
+                                    put("type", JsonPrimitive("text"))
+                                    put("content", JsonPrimitive(thought))
+                                })
+                            }
                             val piece = delta["content"]?.jsonPrimitive?.contentOrNull
                             if (!piece.isNullOrEmpty()) {
                                 val visible = filter.feed(piece)
                                 if (visible.isNotEmpty()) {
                                     content += visible
+                                    shown += visible
                                     onEvent(buildJsonObject {
                                         put("type", JsonPrimitive("text"))
                                         put("content", JsonPrimitive(visible))
@@ -293,6 +307,7 @@ object DirectEngine {
                 val tail = filter.finish()
                 if (tail.isNotEmpty()) {
                     content += tail
+                    shown += tail
                     onEvent(buildJsonObject {
                         put("type", JsonPrimitive("text"))
                         put("content", JsonPrimitive(tail))
@@ -323,7 +338,7 @@ object DirectEngine {
                 }
                 // Whatever the stream showed but the scrub removed (a bare
                 // tool label, leftover markup) is replaced on screen now.
-                if (finalContent != content) {
+                if (finalContent != shown) {
                     onEvent(buildJsonObject {
                         put("type", JsonPrimitive("vetted"))
                         put("content", JsonPrimitive(finalContent))

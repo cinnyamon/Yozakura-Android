@@ -195,7 +195,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
         // box instead, so it never appears twice.
 
         // messages
-        BoxWithConstraints(
+        Box(
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             // The list shrinks under the keyboard, which would slide the newest
@@ -203,7 +203,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
             ChatStickToBottom(
                 listState = listState,
                 itemCount = messages.size + queuedForChat.size,
-                availableHeight = maxHeight.value,
+                scrollOnIme = vm.settings.chatScrollOnKeyboard,
                 refreshKey = version,
                 screenKey = chatId,
             )

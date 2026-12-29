@@ -89,6 +89,7 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Heart
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MessagesSquare
 import com.composables.icons.lucide.Users
 import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.Play
@@ -151,6 +152,9 @@ fun SettingsScreen(nav: NavHostController, vm: ChatViewModel) {
         "appearance" -> CategoryPage("Appearance", Lucide.Palette, onBack = { page = null }) {
             AppearanceBody(vm)
         }
+        "chat" -> CategoryPage("Chat", Lucide.MessagesSquare, onBack = { page = null }) {
+            ChatSettingsBody(vm)
+        }
     }
 }
 
@@ -174,9 +178,46 @@ private fun SettingsHub(onOpen: (String) -> Unit, onCompanions: () -> Unit) {
             "device", onOpen)
         HubRow(Lucide.Play, "Playback", "Keep patterns playing in the background",
             "playback", onOpen)
+        HubRow(Lucide.MessagesSquare, "Chat", "Keyboard scrolling behavior in chats",
+            "chat", onOpen)
         HubRow(Lucide.Palette, "Appearance", "Material You colors from your wallpaper",
             "appearance", onOpen)
     }
+}
+
+@Composable
+private fun ChatSettingsBody(vm: ChatViewModel) {
+    var scrollOnIme by remember { mutableStateOf(vm.settings.chatScrollOnKeyboard) }
+    val scheme = MaterialTheme.colorScheme
+    Panel("Keyboard") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Scroll to the newest message",
+                     color = scheme.onSurface,
+                     fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "When the keyboard opens, jump to the bottom of the chat. " +
+                        "Turn off to keep your place.",
+                    color = scheme.muted,
+                    fontSize = 12.sp, lineHeight = 16.sp,
+                )
+            }
+            Spacer(Modifier.size(10.dp))
+            Switch(
+                checked = scrollOnIme,
+                onCheckedChange = { on ->
+                    scrollOnIme = on
+                    vm.settings.chatScrollOnKeyboard = on
+                },
+                colors = yozakuraSwitchColors(),
+            )
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    Text(
+        "Applies to character chats. Friend chats always follow the newest message.",
+        color = scheme.muted, fontSize = 11.sp, lineHeight = 15.sp,
+    )
 }
 
 @Composable
@@ -620,7 +661,7 @@ private fun DevicePage(vm: ChatViewModel, onBack: () -> Unit) {
         (if (recentProfiles.isNotEmpty()) 1 else 0) +
         (if (hasPersonalSections) 1 else 0)
     LaunchedEffect(focusTick) {
-        if (focusTick > 0) listState.animateScrollToItem(searchIndex)
+        if (focusTick > 0) listState.scrollToItem(searchIndex)
     }
 
     LazyCategoryPage("Device", Lucide.Vibrate, onBack, listState) {
