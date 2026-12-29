@@ -612,8 +612,10 @@ internal fun LoveSpouseControls(selected: String?, onToggle: (String) -> Unit) {
         }
         Spacer(Modifier.height(4.dp))
         GroupLabel("SUCTION")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            (1..5).forEach { n -> tile(Modifier.weight(1f), "s$n", "$n", scheme.secondary) }
+        (1..5).chunked(3).forEach { trio ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                trio.forEach { n -> tile(Modifier.weight(1f), "s$n", "$n", scheme.secondary) }
+            }
         }
         Spacer(Modifier.height(4.dp))
         GroupLabel("HEAT")
@@ -640,12 +642,9 @@ internal fun CatalogControls(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         profile.groups.forEach { group ->
             GroupLabel(group.title.uppercase())
-            val cols = when {
-                group.actions.size >= 5 -> 4
-                group.actions.size >= 3 -> 3
-                else -> group.actions.size.coerceAtLeast(1)
-            }
-            group.actions.chunked(cols).forEach { row ->
+            // Three across; a short last row stretches to fill the width
+            // instead of leaving holes on the right.
+            group.actions.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { action ->
                         val color = when (action.kind) {
@@ -671,8 +670,6 @@ internal fun CatalogControls(
                             },
                         )
                     }
-                    // Keep the last row aligned with full ones.
-                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

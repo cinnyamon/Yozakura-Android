@@ -739,7 +739,9 @@ private fun ToyFamilyPanel(
     val familyNames = listOf("wbMSE", "wb#C", "wb8a5E", "wb96e5", "wbeb67", "wbK96e", "wbspy")
 
     Panel("Toy family") {
-        dev.toyai.yozakura.data.Devices.ALL.forEach { legacy ->
+        // "Original toy" is no longer offered; it stays internally as a
+        // legacy profile so old saves and friends' shared devices resolve.
+        dev.toyai.yozakura.data.Devices.ALL.filter { it.id != "classic" }.forEach { legacy ->
             ModeCard(
                 title = legacy.name,
                 blurb = legacy.blurb,

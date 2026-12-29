@@ -100,9 +100,14 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("dynamic_colors", false)
         set(value) = prefs.edit().putBoolean("dynamic_colors", value).apply()
 
-    /** Selected toy: "classic", "lovespouse", or "muse:<barcode>". */
+    /**
+     * Selected toy: "lovespouse" or "muse:<barcode>". The retired "classic"
+     * value migrates to LoveSpouse; the profile itself stays resolvable for
+     * old saves and friend-shared devices.
+     */
     var deviceId: String
-        get() = prefs.getString("device_id", "classic") ?: "classic"
+        get() = prefs.getString("device_id", "lovespouse")
+            ?.takeIf { it != "classic" } ?: "lovespouse"
         set(value) = prefs.edit().putString("device_id", value).apply()
 
     /** LoveSpouse prefix targeting: -1 cycles all families, 0..6 pin one. */

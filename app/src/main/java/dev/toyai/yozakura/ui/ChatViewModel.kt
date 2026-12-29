@@ -124,7 +124,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     val dynamicColors = MutableStateFlow(false)
 
     /** Selected toy family; observable so the Room re-renders its controls. */
-    val deviceId = MutableStateFlow("classic")
+    val deviceId = MutableStateFlow("lovespouse")
 
     /** LoveSpouse prefix targeting: -1 cycles all families, 0..4 pin one. */
     val lovespousePrefix = MutableStateFlow(-1)
