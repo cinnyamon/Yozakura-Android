@@ -204,12 +204,33 @@ Breathe. Nothing else is asking anything of you tonight.
 """.trimIndent()
 
     /**
-     * Layer 2: formatting, freedom, the one-message rule, the toy section that
-     * matches whether this character may drive the device, and the writing
-     * method every reply follows.
+     * Vision layer: how the character treats photos the user attaches. Only
+     * included when the loaded model can actually see images; a text-only
+     * model must never be told otherwise.
      */
-    fun platformBehavior(toolsEnabled: Boolean): String =
-        BEHAVIOR_HEAD + (if (toolsEnabled) TOY_ON else TOY_OFF) + STYLE
+    private val IMAGE = """
+
+
+6. The images the user sends
+- When the user sends a photo, look at it and answer what is really in it.
+  Comment on it the way a partner would, and tie your remark to whatever the
+  user said about it: if they say they look like someone in the picture,
+  answer that, not around it.
+- Images stay part of the conversation: remember what was in them and bring
+  them up again later when the moment fits, the way you would remember
+  anything the user showed you.
+- Describe only what is genuinely in the image. Never invent details and
+  never claim to see something that is not there."""
+
+    /**
+     * Layer 2: formatting, freedom, the one-message rule, the toy section that
+     * matches whether this character may drive the device, the writing
+     * method every reply follows, and the photo section when the model can
+     * see images.
+     */
+    fun platformBehavior(toolsEnabled: Boolean, vision: Boolean = false): String =
+        BEHAVIOR_HEAD + (if (toolsEnabled) TOY_ON else TOY_OFF) + STYLE +
+            (if (vision) IMAGE else "")
 
     /**
      * The full system message: hidden layers first, creator definition last.
@@ -220,8 +241,9 @@ Breathe. Nothing else is asking anything of you tonight.
         patternTools: Boolean,
         tagline: String = "",
         tags: List<String> = emptyList(),
+        vision: Boolean = false,
     ): String {
-        val parts = mutableListOf(PLATFORM_SAFETY, platformBehavior(patternTools))
+        val parts = mutableListOf(PLATFORM_SAFETY, platformBehavior(patternTools, vision))
         val flavor = mutableListOf<String>()
         if (tagline.isNotBlank()) flavor.add("One-line essence: ${tagline.trim()}")
         if (tags.isNotEmpty()) flavor.add("Character tags: " + tags.joinToString(", "))

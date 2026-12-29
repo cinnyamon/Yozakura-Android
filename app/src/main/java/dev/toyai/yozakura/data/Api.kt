@@ -69,6 +69,8 @@ data class Message(
     val commands: List<String> = emptyList(),
     val result: String? = null,
     val tools: List<ToolChip> = emptyList(),
+    /** Photos attached to this message, as data URLs (user role only). */
+    val images: List<String> = emptyList(),
 )
 
 @Serializable
@@ -186,6 +188,20 @@ class ApiClient {
     }
 
     /**
+     * Asks the backend whether the model server behind it reports vision, so
+     * the attach control can stay hidden on text-only setups.
+     */
+    suspend fun backendVision(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            http.newCall(request("/api/vision", "GET")).execute().use { resp ->
+                if (!resp.isSuccessful) return@use false
+                val body = Json.parseToJsonElement(resp.body?.string() ?: "{}")
+                body.jsonObject["vision"]?.jsonPrimitive?.content == "true"
+            }
+        }.getOrDefault(false)
+    }
+
+    /**
      * Streams one chat turn. Events arrive as `data: {...}` SSE lines with
      * types: text | tool | tool_result | done | error. Runs until the stream
      * closes or the returned Job is cancelled.
@@ -194,6 +210,7 @@ class ApiClient {
         scope: CoroutineScope,
         chatId: String,
         message: String,
+        images: List<String> = emptyList(),
         model: String?,
         phoneMotor: Boolean = false,
         device: String? = null,
@@ -206,7 +223,26 @@ class ApiClient {
         try {
             val payload = kotlinx.serialization.json.buildJsonObject {
                 put("chat_id", kotlinx.serialization.json.JsonPrimitive(chatId))
-                put("message", kotlinx.serialization.json.JsonPrimitive(message))
+                if (images.isEmpty()) {
+                    put("message", kotlinx.serialization.json.JsonPrimitive(message))
+                } else {
+                    // Parts format, same as direct mode: text first, then the
+                    // photos as data URLs. The backend forwards them as-is.
+                    put("message", kotlinx.serialization.json.buildJsonArray {
+                        add(kotlinx.serialization.json.buildJsonObject {
+                            put("type", kotlinx.serialization.json.JsonPrimitive("text"))
+                            put("text", kotlinx.serialization.json.JsonPrimitive(message))
+                        })
+                        images.forEach { url ->
+                            add(kotlinx.serialization.json.buildJsonObject {
+                                put("type", kotlinx.serialization.json.JsonPrimitive("image_url"))
+                                put("image_url", kotlinx.serialization.json.buildJsonObject {
+                                    put("url", kotlinx.serialization.json.JsonPrimitive(url))
+                                })
+                            })
+                        }
+                    })
+                }
                 model?.let { put("model", kotlinx.serialization.json.JsonPrimitive(it)) }
                 // The phone executes motor tool calls over its own Bluetooth;
                 // the backend only tells the model what happened.

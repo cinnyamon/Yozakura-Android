@@ -5,7 +5,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -42,6 +45,9 @@ class LocalChatStore(context: Context, private val characters: CharacterStore) {
     private val lock = Any()
     private var cache: MutableList<StoredChat>? = null
 
+    /** Attachment budget per chat file before old photos are shed. */
+    private val IMAGE_BUDGET_BYTES = 4L * 1024 * 1024
+
     // ------------------------------------------------------------------ access
     fun all(): List<StoredChat> =
         synchronized(lock) { load().sortedByDescending { it.updatedAt } }
@@ -76,11 +82,48 @@ class LocalChatStore(context: Context, private val characters: CharacterStore) {
         val idx = list.indexOfFirst { it.id == id }
         if (idx >= 0) {
             list[idx] = list[idx].copy(
-                messages = messages,
+                messages = trimOldImages(messages),
                 updatedAt = System.currentTimeMillis() / 1000.0,
             )
             persist(list)
         }
+    }
+
+    /**
+     * Photos live in the transcript as data URLs, so a photo-heavy chat can
+     * grow fast. Keep the newest attachments inside a budget and shed the
+     * oldest ones (their text stays) before the file gets unwieldy.
+     */
+    private fun trimOldImages(messages: List<JsonObject>): List<JsonObject> {
+        var budget = IMAGE_BUDGET_BYTES
+        var keptAny = false
+        var cutoff = messages.size
+        for (i in messages.indices.reversed()) {
+            val images = contentParts(messages[i]["content"]).second
+            if (images.isEmpty()) continue
+            val bytes = images.sumOf { it.length.toLong() }
+            if (!keptAny || budget >= bytes) {
+                keptAny = true
+                budget -= bytes
+                cutoff = i
+            } else {
+                cutoff = i + 1
+                break
+            }
+        }
+        if (cutoff >= messages.size) return messages
+        return messages.mapIndexed { i, m -> if (i >= cutoff) m else withTextOnly(m) }
+    }
+
+    /** A parts-array message reduced to its text, photos dropped. */
+    private fun withTextOnly(m: JsonObject): JsonObject {
+        val parts = m["content"] as? JsonArray ?: return m
+        val text = parts.mapNotNull {
+            it.jsonObject["text"]?.jsonPrimitive?.contentOrNull
+        }.joinToString("")
+        val map = m.toMutableMap()
+        map["content"] = JsonPrimitive(text)
+        return JsonObject(map)
     }
 
     /** Wipe a chat's messages but keep the conversation itself. */
@@ -137,7 +180,10 @@ class LocalChatStore(context: Context, private val characters: CharacterStore) {
         val out = mutableListOf<Message>()
         for (m in messages) {
             when (m.str("role")) {
-                "user" -> out.add(Message(role = "user", content = m.str("content") ?: ""))
+                "user" -> {
+                    val (text, images) = contentParts(m["content"])
+                    out.add(Message(role = "user", content = text, images = images))
+                }
                 "assistant" -> {
                     // Transcripts saved before the scrubber existed can hold
                     // text-form tool markup; show the prose without it.
@@ -183,6 +229,29 @@ class LocalChatStore(context: Context, private val characters: CharacterStore) {
 
     private fun JsonObject.str(key: String): String? =
         this[key]?.jsonPrimitive?.contentOrNull
+
+    /**
+     * Message content is either a plain string or a parts array carrying the
+     * text plus attached photos. Both flatten to the same bubble text; the
+     * photos ride along so the bubble can show them and later turns can
+     * reference them again.
+     */
+    private fun contentParts(content: JsonElement?): Pair<String, List<String>> {
+        if (content == null) return "" to emptyList()
+        if (content is JsonPrimitive) return (content.contentOrNull ?: "") to emptyList()
+        if (content !is JsonArray) return "" to emptyList()
+        val text = StringBuilder()
+        val images = mutableListOf<String>()
+        content.forEach { part ->
+            val obj = part.jsonObject
+            when (obj["type"]?.jsonPrimitive?.contentOrNull) {
+                "text" -> text.append(obj["text"]?.jsonPrimitive?.contentOrNull ?: "")
+                "image_url" -> obj["image_url"]?.jsonObject
+                    ?.get("url")?.jsonPrimitive?.contentOrNull?.let { images.add(it) }
+            }
+        }
+        return text.toString() to images
+    }
 
     // ------------------------------------------------------------------- file
     private fun load(): MutableList<StoredChat> {

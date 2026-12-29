@@ -96,8 +96,8 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
      * translucent bubbles at the bottom of the list and go out, one at a
      * time, as soon as the reply they were queued behind lands.
      */
-    private val queues = HashMap<String, ArrayDeque<String>>()
-    val queued = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    private val queues = HashMap<String, ArrayDeque<PendingSend>>()
+    val queued = MutableStateFlow<Map<String, List<PendingSend>>>(emptyMap())
 
     /** Record a failure and raise the top toast for it. */
     private fun setError(message: String?) {
@@ -117,6 +117,8 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     val turnError = MutableStateFlow<Pair<String, String>?>(null)
     val characters = MutableStateFlow<List<CharacterInfo>>(emptyList())
     val health = MutableStateFlow<String?>(null)       // model info or null
+    /** True when the loaded model reports vision; gates the attach control. */
+    val visionSupported = MutableStateFlow(false)
 
     /** Material You toggle; observable so the theme reacts live. */
     val dynamicColors = MutableStateFlow(false)
@@ -295,6 +297,9 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
             directModel = runCatching {
                 DirectEngine.detectLoadedModel(settings.activeModelUrl)
             }.getOrNull()
+            visionSupported.value = runCatching {
+                DirectEngine.detectVision(settings.activeModelUrl)
+            }.getOrDefault(false)
             health.value = directModel
             return
         }
@@ -302,6 +307,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         health.value = if (h.jsonObject["ok"]?.jsonPrimitive?.content == "true") {
             h.jsonObject["model"]?.jsonPrimitive?.content ?: "model loaded"
         } else null
+        visionSupported.value = runCatching { api.backendVision() }.getOrDefault(false)
         loadCharacters()
         primeMessageCaches(fetchChats())
     }
@@ -540,16 +546,19 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
     /** Per-turn stream state, shared by both modes' event handlers. */
     private class Turn(var openAssistant: Boolean = false)
 
-    /** Hold [text] for this chat until the current turn finishes. */
-    fun enqueueMessage(chatId: String, text: String) {
+    /** A queued send: the text plus any photos attached to it. */
+    data class PendingSend(val text: String, val images: List<String> = emptyList())
+
+    /** Hold [text] (and any photos) for this chat until the turn finishes. */
+    fun enqueueMessage(chatId: String, text: String, images: List<String> = emptyList()) {
         val clean = text.trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty() && images.isEmpty()) return
         val q = queues.getOrPut(chatId) { ArrayDeque() }
         if (q.size >= QUEUE_MAX) {
             TopToast.show("The queue holds $QUEUE_MAX messages - let this one land first.")
             return
         }
-        q.addLast(clean)
+        q.addLast(PendingSend(clean, images))
         bumpQueued()
     }
 
@@ -562,24 +571,24 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         }
     }
 
-    fun send(chatId: String, text: String) {
-        if (text.isBlank()) return
+    fun send(chatId: String, text: String, images: List<String> = emptyList()) {
+        if (text.isBlank() && images.isEmpty()) return
         if (streamingChat.value != null) {
             // While the AI talks, a send becomes a queued bubble instead of a
             // second concurrent turn; it goes out when this reply lands.
-            enqueueMessage(chatId, text)
+            enqueueMessage(chatId, text, images)
             return
         }
-        startTurn(chatId, text)
+        startTurn(chatId, text, images)
     }
 
     /** One turn, start to finish: bubbles, the stream, the watchdog. */
-    private fun startTurn(chatId: String, text: String) {
+    private fun startTurn(chatId: String, text: String, images: List<String> = emptyList()) {
         error.value = null
         // A fresh turn retires this chat's previous error, if any.
         if (turnError.value?.first == chatId) turnError.value = null
         val list = messagesByChat.getOrPut(chatId) { mutableListOf() }
-        list.add(Message(role = "user", content = text))
+        list.add(Message(role = "user", content = text, images = images))
         // The reply box the AI is about to fill. It waits here showing typing
         // dots, so the dots and the streamed words live in one bubble instead
         // of the dots being a message of their own.
@@ -622,7 +631,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                     val next = queues[chatId]?.removeFirst()
                     if (next != null) {
                         bumpQueued()
-                        startTurn(chatId, next)
+                        startTurn(chatId, next.text, next.images)
                     } else {
                         streamingChat.value = null
                     }
@@ -645,10 +654,13 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                     patternTools = character.patternTools,
                     tagline = character.tagline,
                     tags = character.tags,
+                    // The photo layer only reaches models that can see photos.
+                    vision = visionSupported.value,
                 ),
                 temperature = character.temperature,
                 history = stored?.messages ?: emptyList(),
                 userText = text,
+                userImages = images,
                 deviceId = settings.deviceId,
                 toolsEnabled = character.patternTools,
                 onTranscript = { store.saveTranscript(chatId, it) },
@@ -662,6 +674,7 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
                 scope = viewModelScope,
                 chatId = chatId,
                 message = text,
+                images = images,
                 model = null,
                 phoneMotor = true,
                 device = settings.deviceId.takeIf { it != "classic" },

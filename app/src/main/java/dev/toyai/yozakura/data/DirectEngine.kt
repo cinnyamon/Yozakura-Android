@@ -80,6 +80,27 @@ object DirectEngine {
         }
     }
 
+    /**
+     * True when the loaded model reports the multimodal capability, i.e. it
+     * can actually see images. Servers that do not say are treated as
+     * text-only; probing with a test image would burn prefill for nothing.
+     */
+    suspend fun detectVision(baseUrl: String): Boolean = withContext(Dispatchers.IO) {
+        val root = baseUrl.trimEnd('/').removeSuffix("/v1")
+        val body = runCatching { httpGet("$root/v1/models") }.getOrNull()
+            ?: return@withContext false
+        // The capability list lives in different spellings per server: OpenAI's
+        // envelope under "data", llama.cpp's native listing under "models"
+        // (sometimes only there), so both are scanned.
+        val lists = listOfNotNull(body["data"]?.jsonArray, body["models"]?.jsonArray)
+        lists.any { list ->
+            list.any { model ->
+                model.jsonObject["capabilities"]?.jsonArray
+                    ?.any { it.jsonPrimitive.contentOrNull == "multimodal" } == true
+            }
+        }
+    }
+
     /** The identifier of one listed model, whatever spelling the server uses. */
     private fun JsonObject.modelId(): String? =
         listOf("id", "name", "model").firstNotNullOfOrNull { field ->
@@ -107,6 +128,7 @@ object DirectEngine {
         temperature: Float,
         history: List<JsonObject>,
         userText: String,
+        userImages: List<String> = emptyList(),
         deviceId: String?,
         toolsEnabled: Boolean = true,
         onTranscript: (List<JsonObject>) -> Unit,
@@ -149,7 +171,28 @@ object DirectEngine {
             }
             messages.add(buildJsonObject {
                 put("role", JsonPrimitive("user"))
-                put("content", JsonPrimitive(userText))
+                if (userImages.isEmpty()) {
+                    put("content", JsonPrimitive(userText))
+                } else {
+                    // Parts format: the text first, then each photo as a data
+                    // URL (the only image form model servers accept). Stored
+                    // as-is in the transcript, so later turns still see the
+                    // pictures and the character can reference them again.
+                    put("content", buildJsonArray {
+                        add(buildJsonObject {
+                            put("type", JsonPrimitive("text"))
+                            put("text", JsonPrimitive(userText))
+                        })
+                        userImages.forEach { url ->
+                            add(buildJsonObject {
+                                put("type", JsonPrimitive("image_url"))
+                                put("image_url", buildJsonObject {
+                                    put("url", JsonPrimitive(url))
+                                })
+                            })
+                        }
+                    })
+                }
             })
             onTranscript(messages.toList())
 

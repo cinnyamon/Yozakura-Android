@@ -12,6 +12,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,6 +55,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +63,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,9 +76,13 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Play
+import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Zap
 import dev.toyai.yozakura.data.Message
 import dev.toyai.yozakura.data.ToolChip
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -101,6 +110,26 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
         dev.toyai.yozakura.data.Devices.profile(deviceId)
     }
     var draft by remember { mutableStateOf("") }
+    // Photos waiting on the next send, as downscaled data URLs.
+    var pendingImages by remember(chatId) { mutableStateOf(listOf<String>()) }
+    val vision by vm.visionSupported.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pickImage = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val encoded = withContext(Dispatchers.Default) {
+                encodeAttachment(context.contentResolver, uri)
+            }
+            if (encoded == null) {
+                TopToast.show("Could not read that photo.", error = true)
+            } else {
+                pendingImages = (pendingImages + encoded).takeLast(MAX_ATTACHMENTS)
+            }
+        }
+    }
 
     val chat = chats.firstOrNull { it.id == chatId }
     // This chat's own turn failure, if the last turn here did not complete.
@@ -187,7 +216,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                 itemsIndexed(messages) { index, msg ->
                     val last = index == messages.lastIndex
                     when (msg.role) {
-                        "user" -> UserBubble(msg.content)
+                        "user" -> UserBubble(msg.content, msg.images)
                         "assistant" -> {
                             // Only the trailing bubble of a live turn waits:
                             // the dots sit inside it and hand over to the words.
@@ -231,7 +260,8 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                 // wait their turn behind the in-flight reply.
                 items(queuedForChat.size) { i ->
                     QueuedBubble(
-                        text = queuedForChat[i],
+                        text = queuedForChat[i].text,
+                        images = queuedForChat[i].images,
                         onDrop = { vm.dropQueued(chatId, i) },
                     )
                 }
@@ -243,19 +273,65 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
         // paints the strips the keyboard and nav reserves leave behind;
         // the other order exposes the Scaffold background and leaves a
         // seam of a second colour under the input.
-        Box(
+        Column(
             Modifier.fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
+                .background(
+                    MaterialTheme.colorScheme.surface,
+                    RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                )
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
         ) {
+            // Chosen photos sit on the band above the composer, left
+            // aligned, with the add button beside them; the pill itself
+            // keeps its size and the band grows to fit the tiles.
+            if (vision && pendingImages.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
+                ) {
+                    pendingImages.forEachIndexed { i, url ->
+                        AttachmentTile(
+                            url, tileSize = 56.dp,
+                            onRemove = {
+                                pendingImages =
+                                    pendingImages.filterIndexed { j, _ -> j != i }
+                            },
+                        )
+                    }
+                    if (pendingImages.size < MAX_ATTACHMENTS) {
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable {
+                                    pickImage.launch(
+                                        PickVisualMediaRequest(
+                                            ActivityResultContracts.PickVisualMedia.ImageOnly
+                                        )
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Lucide.Plus, "Add a photo",
+                                Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.muted,
+                            )
+                        }
+                    }
+                }
+            }
             ChatComposer(
                 draft = draft,
                 onDraftChange = { draft = it },
                 onSend = {
-                    vm.send(chatId, draft)
+                    vm.send(chatId, draft, pendingImages)
                     draft = ""
+                    pendingImages = emptyList()
                 },
                 // The composer stays alive mid-reply: a send while the AI
                 // talks queues up instead of racing a second turn.
@@ -264,6 +340,18 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                 } else {
                     "Say something…"
                 },
+                // Photos ride on the band; the picker only appears on
+                // models that can actually see images.
+                attachedImages = pendingImages,
+                onAttach = if (vision) {
+                    {
+                        pickImage.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly
+                            )
+                        )
+                    }
+                } else null,
             )
         }
     }
@@ -271,29 +359,37 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
 }
 
 @Composable
-private fun UserBubble(text: String) {
+private fun UserBubble(text: String, images: List<String> = emptyList()) {
     val enterA = enterState()
     Row(
         modifier = Modifier.fillMaxWidth().alpha(enterA).offset(y = ((1f - enterA) * 10f).dp),
         horizontalArrangement = Arrangement.End,
     ) {
-        Box(
-            modifier = Modifier
-                .widthIn(max = 300.dp)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 16.dp, topEnd = 16.dp,
-                        bottomStart = 16.dp, bottomEnd = 4.dp,
+        Column(horizontalAlignment = Alignment.End) {
+            if (images.isNotEmpty()) {
+                AttachmentThumbnails(images, tileSize = 110.dp)
+                if (text.isNotBlank()) Spacer(Modifier.height(8.dp))
+            }
+            if (text.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 300.dp)
+                        .clip(
+                            RoundedCornerShape(
+                                topStart = 16.dp, topEnd = 16.dp,
+                                bottomStart = 16.dp, bottomEnd = 4.dp,
+                            )
+                        )
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                ) {
+                    Text(
+                        text,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.bodyLarge,
                     )
-                )
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .padding(horizontal = 16.dp, vertical = 11.dp),
-        ) {
-            Text(
-                text,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                style = MaterialTheme.typography.bodyLarge,
-            )
+                }
+            }
         }
     }
 }
@@ -306,33 +402,43 @@ private fun UserBubble(text: String) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun QueuedBubble(text: String, onDrop: () -> Unit) {
+private fun QueuedBubble(
+    text: String,
+    images: List<String> = emptyList(),
+    onDrop: () -> Unit,
+) {
     val enterA = enterState()
     Row(
         modifier = Modifier.fillMaxWidth().alpha(enterA).offset(y = ((1f - enterA) * 10f).dp),
         horizontalArrangement = Arrangement.End,
     ) {
         Column(horizontalAlignment = Alignment.End) {
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 300.dp)
-                    .clip(
-                        RoundedCornerShape(
-                            topStart = 16.dp, topEnd = 16.dp,
-                            bottomStart = 16.dp, bottomEnd = 4.dp,
-                        )
-                    )
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                    .combinedClickable(onClick = {}, onLongClick = onDrop)
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-            ) {
-                Text(
-                    text,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+            if (images.isNotEmpty()) {
+                AttachmentThumbnails(images, tileSize = 110.dp)
+                Spacer(Modifier.height(8.dp))
             }
-            Spacer(Modifier.height(3.dp))
+            if (text.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 300.dp)
+                        .clip(
+                            RoundedCornerShape(
+                                topStart = 16.dp, topEnd = 16.dp,
+                                bottomStart = 16.dp, bottomEnd = 4.dp,
+                            )
+                        )
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+                        .combinedClickable(onClick = {}, onLongClick = onDrop)
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                ) {
+                    Text(
+                        text,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+            }
             Text(
                 "In Queue",
                 color = MaterialTheme.colorScheme.muted,

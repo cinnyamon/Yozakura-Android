@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.composables.icons.lucide.ChevronLeft
+import com.composables.icons.lucide.ImagePlus
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Phone
 import com.composables.icons.lucide.Send
@@ -382,6 +383,11 @@ internal fun ChatComposer(
     onSend: () -> Unit,
     enabled: Boolean = true,
     placeholder: String = "Message",
+    /** Photos waiting on this send; they enable sending and swap the
+     *  picker icon for the add button the chat strip shows. */
+    attachedImages: List<String> = emptyList(),
+    /** Opens the photo picker; null keeps the composer text-only. */
+    onAttach: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -395,19 +401,40 @@ internal fun ChatComposer(
                 .background(scheme.surfaceContainerHigh)
                 .border(1.dp, scheme.outlineVariant, RoundedCornerShape(24.dp)),
         ) {
-            TextField(
-                value = draft,
-                onValueChange = onDraftChange,
-                enabled = enabled,
-                placeholder = { Text(placeholder, color = scheme.muted, fontSize = 14.sp) },
-                maxLines = 4,
-                colors = chatFieldColors(),
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextField(
+                    value = draft,
+                    onValueChange = onDraftChange,
+                    enabled = enabled,
+                    placeholder = { Text(placeholder, color = scheme.muted, fontSize = 14.sp) },
+                    maxLines = 4,
+                    colors = chatFieldColors(),
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier.weight(1f),
+                )
+                // The picker sits inside the pill, right of the field and
+                // centered against it; photos on board move adding to the
+                // strip the chat draws above the composer.
+                if (onAttach != null && attachedImages.isEmpty()) {
+                    Box(
+                        Modifier
+                            .padding(end = 8.dp)
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onAttach),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Lucide.ImagePlus, "Attach a photo",
+                            Modifier.size(20.dp), tint = scheme.muted,
+                        )
+                    }
+                }
+            }
         }
         Spacer(Modifier.width(10.dp))
-        val canSend = enabled && draft.isNotBlank()
+        // Photos alone are a sendable message: the bubble shows the tiles.
+        val canSend = enabled && (draft.isNotBlank() || attachedImages.isNotEmpty())
         Box(
             Modifier.size(46.dp)
                 .background(
