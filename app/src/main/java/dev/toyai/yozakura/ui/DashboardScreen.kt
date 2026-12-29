@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -146,6 +147,8 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
         }
     }
 
+    val motorBusy = paused || selected != null || playingPatternId != null || bloomPlaying
+
     Box(modifier = Modifier.fillMaxSize()) {
         // Page does not scroll: the dial must never fight a drag gesture. Only
         // the command log below scrolls, inside its own weighted area.
@@ -184,9 +187,12 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                 )
                 Spacer(Modifier.height(12.dp))
                 Column(
-                    // fill = false keeps the pause row right under the grid
-                    // instead of letting the slack open a hole above it.
-                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    // Full height so the grid scrolls behind the floating pause;
+                    // the bottom inset lets the last row clear the button.
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 84.dp),
                 ) {
                     CatalogControls(profile = profile, selected = selected, onToggle = ::toggle)
                 }
@@ -201,7 +207,12 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                     onOff = { vm.motorAction("off") },
                 )
                 Spacer(Modifier.height(12.dp))
-                Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 84.dp),
+                ) {
                     LoveSpouseControls(selected = selected, onToggle = ::toggle)
                 }
             } else {
@@ -261,43 +272,18 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                         }
                     }
                 }
+                // Clearance for the floating pause button.
+                Spacer(Modifier.height(84.dp))
             }
-
-            Spacer(Modifier.height(12.dp))
-
-            // ------------------------------------------------------ pause/resume
-            val motorBusy = paused || selected != null || playingPatternId != null || bloomPlaying
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .alpha(if (motorBusy) 1f else 0.45f)
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(if (paused) scheme.primary else scheme.surfaceContainerHigh)
-                    .border(
-                        1.dp,
-                        if (paused) scheme.primary else scheme.outlineVariant,
-                        MaterialTheme.shapes.medium,
-                    )
-                    .clickable(enabled = motorBusy, onClick = { vm.togglePause() }),
-            ) {
-                Icon(
-                    if (paused) Lucide.Play else Lucide.Pause,
-                    contentDescription = null,
-                    tint = if (paused) scheme.onPrimary else scheme.onSurface,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    if (paused) "RESUME" else "PAUSE",
-                    color = if (paused) scheme.onPrimary else scheme.onSurface,
-                    fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp, letterSpacing = 1.sp,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
         }
+
+        // Floating pause/resume pill, centered above the page bottom.
+        FloatingPauseButton(
+            paused = paused,
+            enabled = motorBusy,
+            onClick = { vm.togglePause() },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+        )
 
         // Tap outside closes the menu; the scrim sits under the top bar so the
         // burger can also toggle it shut.
@@ -348,6 +334,56 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                 onLog = { menuOpen = false; nav.navigate("log") },
             )
         }
+    }
+}
+
+/**
+ * Compact centered pause/resume pill floating above the board. Shared by the
+ * Room and the call's toy board so every device family gets the same control.
+ */
+@Composable
+internal fun FloatingPauseButton(
+    paused: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(26.dp)
+    val fg = if (paused) {
+        scheme.onPrimary
+    } else {
+        scheme.onSurface.copy(alpha = if (enabled) 1f else 0.55f)
+    }
+    val edge = when {
+        paused -> scheme.primary
+        enabled -> scheme.outlineVariant
+        else -> scheme.outlineVariant.copy(alpha = 0.55f)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .width(184.dp)
+            .height(52.dp)
+            .shadow(10.dp, shape)
+            .clip(shape)
+            .background(if (paused) scheme.primary else scheme.surfaceContainerHigh)
+            .border(1.dp, edge, shape)
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Icon(
+            if (paused) Lucide.Play else Lucide.Pause,
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.size(8.dp))
+        Text(
+            if (paused) "RESUME" else "PAUSE",
+            color = fg,
+            fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp, letterSpacing = 1.sp,
+        )
     }
 }
 

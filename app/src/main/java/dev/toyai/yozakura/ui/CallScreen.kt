@@ -222,12 +222,11 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
                 }
             } else {
                 // --------------------------------------------------------- toys
-                Column(
+                Box(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .verticalScroll(rememberScrollState()),
+                        .navigationBarsPadding(),
                 ) {
                     val catalogReady by dev.toyai.yozakura.data.Devices.catalogReady
                         .collectAsState()
@@ -242,7 +241,6 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
                         profile = friendProfile,
                         toyAck = toyAck,
                     )
-                    Spacer(Modifier.height(12.dp))
                 }
             }
         }
@@ -368,6 +366,13 @@ private fun FriendToyBoards(
         else -> scheme.muted
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 84.dp),
+        ) {
     if (levelActions.isNotEmpty()) {
         // The Room's freehand dial: drag to pick levels live, release to stop.
         BloomRoomCard(
@@ -435,46 +440,22 @@ private fun FriendToyBoards(
         LoveSpouseControls(selected = selected, onToggle = ::toggle)
     }
 
-    Spacer(Modifier.height(14.dp))
-
-    // ------------------------------------------------------------- pause/resume
-    val motorBusy = paused || selected != null
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .alpha(if (motorBusy) 1f else 0.45f)
-            .clip(MaterialTheme.shapes.medium)
-            .background(if (paused) scheme.primary else scheme.surfaceContainerHigh)
-            .border(
-                1.dp,
-                if (paused) scheme.primary else scheme.outlineVariant,
-                MaterialTheme.shapes.medium,
-            )
-            .clickable(enabled = motorBusy, onClick = { togglePause() }),
-    ) {
-        Icon(
-            if (paused) Lucide.Play else Lucide.Pause,
-            contentDescription = null,
-            tint = if (paused) scheme.onPrimary else scheme.onSurface,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.size(8.dp))
-        Text(
-            if (paused) "RESUME" else "PAUSE",
-            color = if (paused) scheme.onPrimary else scheme.onSurface,
-            fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp,
-            letterSpacing = 1.sp,
-        )
-    }
-
     if (toyAck != null) {
         Text(
             if (toyAck == "ok") "sent" else "failed",
             color = ackColor, fontSize = 12.sp, lineHeight = 16.sp,
             modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // Floating pause/resume pill, centered above the board bottom.
+        FloatingPauseButton(
+            paused = paused,
+            enabled = paused || selected != null,
+            onClick = { togglePause() },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
         )
     }
 }
