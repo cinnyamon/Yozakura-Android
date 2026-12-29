@@ -255,7 +255,7 @@ fun CallScreen(nav: NavHostController, vm: FriendsViewModel, peerId: String) {
                     .background(scheme.surface)
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
+                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
             ) {
                 ChatComposer(draft = draft, onDraftChange = { draft = it }, onSend = {
                     vm.send(draft)

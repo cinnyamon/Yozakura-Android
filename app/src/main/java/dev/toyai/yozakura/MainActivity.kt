@@ -1,6 +1,7 @@
 package dev.toyai.yozakura
 
 import android.os.Bundle
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -27,12 +28,17 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -152,6 +158,9 @@ fun YozakuraApp(vm: ChatViewModel) {
     // The bar only exists while no overlay is showing; "root" is the empty
     // base of the detail NavHost, i.e. the pager is the visible thing.
     val onOverlay = backStack?.destination?.route != "root"
+    // The keyboard covers the bar anyway, so reserving its height while the
+    // IME is up would push page content into a black gap above the keyboard.
+    val imeOpen = rememberImeOpen()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -159,7 +168,7 @@ fun YozakuraApp(vm: ChatViewModel) {
         // so header and composer bands paint behind the status and gesture bars.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            if (!onOverlay) {
+            if (!onOverlay && !imeOpen) {
                 // Extend the bar's surface all the way under the system
                 // gesture pill instead of leaving a bare gap at the bottom.
                 NavigationBar(
@@ -282,4 +291,24 @@ private fun OverlayBackdrop(content: @Composable () -> Unit) {
     ) {
         content()
     }
+}
+
+/**
+ * True while the soft keyboard is on screen. The listener sits on the window's
+ * content frame, which every inset dispatch passes through before reaching
+ * Compose, and hands the insets straight back, so nothing else sees a change.
+ */
+@Composable
+private fun rememberImeOpen(): Boolean {
+    val root = LocalView.current.rootView
+    val content = remember(root) { root.findViewById<View>(android.R.id.content) }
+    val open = remember { mutableStateOf(false) }
+    DisposableEffect(content) {
+        val listener = ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
+            open.value = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom > 0
+            insets
+        }
+        onDispose { ViewCompat.setOnApplyWindowInsetsListener(content, null) }
+    }
+    return open.value
 }

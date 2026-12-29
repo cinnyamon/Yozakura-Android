@@ -281,7 +281,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                 )
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         ) {
             // Chosen photos sit on the band above the composer, left
             // aligned, with the add button beside them; the pill itself

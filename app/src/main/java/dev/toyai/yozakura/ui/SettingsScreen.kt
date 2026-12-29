@@ -56,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -64,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -607,6 +609,20 @@ private fun DevicePage(vm: ChatViewModel, onBack: () -> Unit) {
     }
     val hasPersonalSections = favoriteProfiles.isNotEmpty() || recentProfiles.isNotEmpty()
 
+    // The IME shrinks the list viewport. Left alone, focus pins the field to
+    // the new bottom edge and everything below it (chips, hint, results)
+    // clips out of view behind a black gap, so taking focus lifts the search
+    // panel to the top of the viewport instead.
+    var focusTick by remember { mutableIntStateOf(0) }
+    val searchIndex = 1 +
+        (if (profile?.isCatalog == true) 1 else 0) +
+        (if (favoriteProfiles.isNotEmpty()) 1 else 0) +
+        (if (recentProfiles.isNotEmpty()) 1 else 0) +
+        (if (hasPersonalSections) 1 else 0)
+    LaunchedEffect(focusTick) {
+        if (focusTick > 0) listState.animateScrollToItem(searchIndex)
+    }
+
     LazyCategoryPage("Device", Lucide.Vibrate, onBack, listState) {
         item { ToyFamilyPanel(vm, deviceId, prefix, profile, favorites) }
         if (profile?.isCatalog == true) {
@@ -663,6 +679,7 @@ private fun DevicePage(vm: ChatViewModel, onBack: () -> Unit) {
                 query, { query = it },
                 filter, { filter = it },
                 genre, { genre = it },
+                onFieldFocus = { focusTick++ },
             )
         }
         item { Spacer(Modifier.height(14.dp)) }
@@ -822,6 +839,8 @@ private fun CatalogSearchPanel(
     onFilter: (dev.toyai.yozakura.data.CatalogFilter) -> Unit,
     genre: dev.toyai.yozakura.data.CatalogGenre,
     onGenre: (dev.toyai.yozakura.data.CatalogGenre) -> Unit,
+    /** Fires when the field takes focus, so the page can reposition for the IME. */
+    onFieldFocus: () -> Unit = {},
 ) {
     Panel("Device catalog") {
         val scheme = MaterialTheme.colorScheme
@@ -842,7 +861,8 @@ private fun CatalogSearchPanel(
                 focusedIndicatorColor = scheme.primary,
                 unfocusedIndicatorColor = scheme.outlineVariant,
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
+                .onFocusChanged { if (it.isFocused) onFieldFocus() },
         )
         Spacer(Modifier.height(8.dp))
         Row(
