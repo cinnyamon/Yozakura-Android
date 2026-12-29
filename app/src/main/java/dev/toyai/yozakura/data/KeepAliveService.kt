@@ -44,7 +44,7 @@ class KeepAliveService : Service() {
         val notification = Notification.Builder(this, CHANNEL)
             .setContentTitle("Yozakura is running")
             .setContentText(
-                if (relayOn) "Friends relay stays connected in the background"
+                if (relayOn) "Yozakura stays connected for a more reliable toy experience"
                 else "Pattern playback stays alive in the background",
             )
             .setSubText("Hold to disable the notification")
