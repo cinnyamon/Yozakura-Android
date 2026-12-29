@@ -163,9 +163,27 @@ object DirectEngine {
                 if (!toolsEnabled && role == "tool") return@forEach
                 val map = m.toMutableMap()
                 if (!toolsEnabled) map.remove("tool_calls")
-                val text = map["content"]?.jsonPrimitive?.contentOrNull
-                if (text != null && text.contains(TextToolCalls.OPEN_MARKER)) {
-                    map["content"] = JsonPrimitive(TextToolCalls.scrub(text).first)
+                when (val content = map["content"]) {
+                    is JsonPrimitive -> {
+                        val text = content.contentOrNull
+                        if (text != null && text.contains(TextToolCalls.OPEN_MARKER)) {
+                            map["content"] = JsonPrimitive(TextToolCalls.scrub(text).first)
+                        }
+                    }
+                    is JsonArray -> {
+                        // Photo turns store content as text/image parts; scrub
+                        // only the text parts and keep the images intact.
+                        map["content"] = JsonArray(content.map { part ->
+                            val obj = part as? JsonObject ?: return@map part
+                            val text = (obj["text"] as? JsonPrimitive)?.contentOrNull
+                            if (text != null && text.contains(TextToolCalls.OPEN_MARKER)) {
+                                JsonObject(obj + ("text" to JsonPrimitive(TextToolCalls.scrub(text).first)))
+                            } else {
+                                obj
+                            }
+                        })
+                    }
+                    else -> Unit
                 }
                 messages.add(JsonObject(map))
             }
