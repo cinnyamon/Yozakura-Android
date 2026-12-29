@@ -184,7 +184,9 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                 )
                 Spacer(Modifier.height(12.dp))
                 Column(
-                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    // fill = false keeps the pause row right under the grid
+                    // instead of letting the slack open a hole above it.
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 ) {
                     CatalogControls(profile = profile, selected = selected, onToggle = ::toggle)
                 }
@@ -199,7 +201,7 @@ fun DashboardScreen(nav: NavHostController, vm: ChatViewModel) {
                     onOff = { vm.motorAction("off") },
                 )
                 Spacer(Modifier.height(12.dp))
-                Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     LoveSpouseControls(selected = selected, onToggle = ::toggle)
                 }
             } else {
@@ -543,12 +545,15 @@ internal fun BloomRoomCard(
                 },
             )
         }
-        Text(
-            if (enabled) "Drag on the dial. Farther from the center is stronger."
-            else "No vibration modes to draw for this toy.",
-            color = scheme.muted, fontSize = 12.sp, lineHeight = 16.sp,
-            modifier = Modifier.padding(top = 8.dp),
-        )
+        if (!enabled) {
+            // The drag hint is gone: the dial reads as a dial. The disabled
+            // state keeps a line, otherwise a dead dial looks like a bug.
+            Text(
+                "No vibration modes to draw for this toy.",
+                color = scheme.muted, fontSize = 12.sp, lineHeight = 16.sp,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
     }
 }
 
