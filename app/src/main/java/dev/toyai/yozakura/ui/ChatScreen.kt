@@ -110,8 +110,10 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
         dev.toyai.yozakura.data.Devices.profile(deviceId)
     }
     var draft by remember { mutableStateOf("") }
-    // Photos waiting on the next send, as downscaled data URLs.
-    var pendingImages by remember(chatId) { mutableStateOf(listOf<String>()) }
+    // Photos waiting on the next send, as downscaled data URLs. Kept in the
+    // view model so leaving the chat does not throw them away.
+    val attachmentsAll by vm.attachments.collectAsState()
+    val pendingImages = attachmentsAll[chatId] ?: emptyList()
     val vision by vm.visionSupported.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -126,7 +128,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
             if (encoded == null) {
                 TopToast.show("Could not read that photo.", error = true)
             } else {
-                pendingImages = (pendingImages + encoded).takeLast(MAX_ATTACHMENTS)
+                if (pendingImages.size < MAX_ATTACHMENTS) vm.addAttachment(chatId, encoded)
             }
         }
     }
@@ -295,10 +297,7 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                     pendingImages.forEachIndexed { i, url ->
                         AttachmentTile(
                             url, tileSize = 56.dp,
-                            onRemove = {
-                                pendingImages =
-                                    pendingImages.filterIndexed { j, _ -> j != i }
-                            },
+                            onRemove = { vm.removeAttachment(chatId, url) },
                         )
                     }
                     if (pendingImages.size < MAX_ATTACHMENTS) {
@@ -331,7 +330,6 @@ fun ChatScreen(nav: NavHostController, vm: ChatViewModel, chatId: String) {
                 onSend = {
                     vm.send(chatId, draft, pendingImages)
                     draft = ""
-                    pendingImages = emptyList()
                 },
                 // The composer stays alive mid-reply: a send while the AI
                 // talks queues up instead of racing a second turn.

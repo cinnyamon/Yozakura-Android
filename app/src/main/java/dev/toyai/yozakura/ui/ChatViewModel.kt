@@ -571,8 +571,35 @@ class ChatViewModel(app: android.app.Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Photos attached but not yet sent, per chat. They live here instead of
+     * in the screen so a detour to a profile or the chat list keeps them.
+     */
+    private val attachmentsByChat = HashMap<String, MutableList<String>>()
+    val attachments = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+
+    private fun pushAttachments() {
+        attachments.value = attachmentsByChat.mapValues { (_, urls) -> urls.toList() }
+    }
+
+    fun addAttachment(chatId: String, url: String) {
+        attachmentsByChat.getOrPut(chatId) { mutableListOf() }.add(url)
+        pushAttachments()
+    }
+
+    fun removeAttachment(chatId: String, url: String) {
+        attachmentsByChat[chatId]?.remove(url)
+        pushAttachments()
+    }
+
+    fun clearAttachments(chatId: String) {
+        attachmentsByChat.remove(chatId)
+        pushAttachments()
+    }
+
     fun send(chatId: String, text: String, images: List<String> = emptyList()) {
         if (text.isBlank() && images.isEmpty()) return
+        clearAttachments(chatId)
         if (streamingChat.value != null) {
             // While the AI talks, a send becomes a queued bubble instead of a
             // second concurrent turn; it goes out when this reply lands.
