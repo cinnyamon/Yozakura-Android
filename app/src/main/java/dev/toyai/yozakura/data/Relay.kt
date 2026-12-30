@@ -224,15 +224,32 @@ class RelayClient {
         request("/api/friends/$id", "DELETE")
     }
 
+    /**
+     * Older relays answered the history endpoint with the raw table rows
+     * ({from_id, to_id}); the canonical shape is {from, to}. Accept both so
+     * a stale relay does not break the thread with a serialization error.
+     */
+    private fun decodeMessage(obj: JsonObject): RelayMessage {
+        var normalized = obj
+        if (!obj.containsKey("from") && obj.containsKey("from_id")) {
+            normalized = JsonObject(normalized + ("from" to obj.getValue("from_id")))
+        }
+        if (!obj.containsKey("to") && obj.containsKey("to_id")) {
+            normalized = JsonObject(normalized + ("to" to obj.getValue("to_id")))
+        }
+        return json.decodeFromJsonElement(RelayMessage.serializer(), normalized)
+    }
+
     suspend fun messages(friendId: String, after: Long = 0): List<RelayMessage> {
         val arr = request("/api/friends/$friendId/messages?after=$after")["messages"]?.jsonArray
             ?: return emptyList()
-        return arr.map { json.decodeFromJsonElement(RelayMessage.serializer(), it) }
+        // One malformed row should not sink the whole thread.
+        return arr.mapNotNull { runCatching { decodeMessage(it.jsonObject) }.getOrNull() }
     }
 
     suspend fun sendMessage(friendId: String, text: String): RelayMessage {
         val obj = request("/api/friends/$friendId/messages", "POST", jsonBody("text" to text))
-        return json.decodeFromJsonElement(RelayMessage.serializer(), obj["message"]!!)
+        return decodeMessage(obj["message"]!!.jsonObject)
     }
 
     suspend fun setControl(friendId: String, granted: Boolean) {
@@ -366,7 +383,8 @@ class RelayClient {
         val obj = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
         when (obj["type"]?.jsonPrimitive?.contentOrNull) {
             "message" -> obj["message"]?.let {
-                _events.tryEmit(RelayEvent.Message(json.decodeFromJsonElement(RelayMessage.serializer(), it)))
+                val msg = runCatching { decodeMessage(it.jsonObject) }.getOrNull()
+                if (msg != null) _events.tryEmit(RelayEvent.Message(msg))
             }
             "presence" -> {
                 val id = obj["userId"]?.jsonPrimitive?.contentOrNull ?: return
