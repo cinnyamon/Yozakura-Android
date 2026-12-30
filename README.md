@@ -1,6 +1,8 @@
 # Yozakura · Android
 
+<div align="center">
 <img src="assets/yozakura-icon.png" alt="Yozakura" width="120" />
+</div>
 
 An open-source companion app that can be used with LoveSpouse compatible toys\* and allows for a locally running AI to control said toys. The project aims to allow you to either freely chat with your favorite character or let them control your toy. It works through llama.cpp or through LM-studio so you can download your fav tool enabled model and connect it. Only works on local network for now but tailscale instructions will be available in the future.
 
@@ -10,6 +12,17 @@ This project was done with the help of locally ran AI. So expect some bugs or is
 
 Package `dev.toyai.yozakura`, minSdk 26, target/compileSdk 35.
 Kotlin + Jetpack Compose
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="screenshots/chat.png" alt="Chat" width="100%" /><br /><sub>Chat</sub></td>
+    <td align="center" width="25%"><img src="screenshots/room.png" alt="Room" width="100%" /><br /><sub>Room</sub></td>
+    <td align="center" width="25%"><img src="screenshots/playback.png" alt="Playback" width="100%" /><br /><sub>Playback</sub></td>
+    <td align="center" width="25%"><img src="screenshots/setup.png" alt="Setup" width="100%" /><br /><sub>Setup</sub></td>
+  </tr>
+</table>
 
 ## Run the Server on your PC (OPTIONAL)
 
