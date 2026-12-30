@@ -19,40 +19,31 @@ As I am a beginner I encourage any support or recommendations or ideas. Feel fre
 
 <table>
   <tr>
-    <th width="38%" align="left">Screenshot</th>
-    <th align="left">About</th>
+    <td width="25%" align="center" valign="top"><img src="screenshots/chats.png" alt="All Chats" width="100%" /></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/roleplaying.png" alt="Roleplaying" width="100%" /></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/room.png" alt="Control Room" width="100%" /></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/setup.png" alt="Setup" width="100%" /></td>
   </tr>
   <tr>
-    <td width="38%" align="center"><img src="screenshots/chats.png" alt="All Chats" width="170" /></td>
-    <td valign="middle"><b>All Chats</b></td>
+    <td width="25%" valign="top"><b>All Chats</b></td>
+    <td width="25%" valign="top"><b>Roleplaying with Miko desu</b></td>
+    <td width="25%" valign="top"><b>Control Room</b><br />Each toy will have different buttons depending on its functions.</td>
+    <td width="25%" valign="top"><b>Settings/Setup page</b></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top"><img src="screenshots/devices.png" alt="Devices" width="100%" /></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/device_catalog.png" alt="Device Search" width="100%" /></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/floating_window_settings.png" alt="Floating window settings" width="100%" /></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/floating_window.png" alt="Floating Window" width="100%" /></td>
   </tr>
   <tr>
-    <td width="38%" align="center"><img src="screenshots/roleplaying.png" alt="Roleplaying" width="170" /></td>
-    <td valign="middle"><b>Roleplaying with Miko desu</b></td>
-  </tr>
-  <tr>
-    <td width="38%" align="center"><img src="screenshots/room.png" alt="Control Room" width="170" /></td>
-    <td valign="middle"><b>Control Room</b><br />Each toy will have different buttons depending on its functions.</td>
-  </tr>
-  <tr>
-    <td width="38%" align="center"><img src="screenshots/setup.png" alt="Setup" width="170" /></td>
-    <td valign="middle"><b>Settings/Setup page</b></td>
-  </tr>
-  <tr>
-    <td width="38%" align="center"><img src="screenshots/devices.png" alt="Devices" width="170" /></td>
-    <td valign="middle"><b>Protocols and Favorite devices/Recent devices</b></td>
-  </tr>
-  <tr>
-    <td width="38%" align="center"><img src="screenshots/device_catalog.png" alt="Device Search" width="170" /></td>
-    <td valign="middle"><b>Device Search with images</b><br />Similar to XToys.</td>
-  </tr>
-  <tr>
-    <td width="38%" align="center"><img src="screenshots/floating_window_settings.png" alt="Floating window settings" width="170" /></td>
-    <td valign="middle"><b>Floating window settings</b><br />To allow more comfortable one hand use ( ͡° ͜ʖ ͡°)</td>
-  </tr>
-  <tr>
-    <td width="38%" align="center"><img src="screenshots/floating_window.png" alt="Floating Window" width="170" /></td>
-    <td valign="middle"><b>Floating Window on the Homescreen</b></td>
+    <td width="25%" valign="top"><b>Protocols and Favorite devices/Recent devices</b></td>
+    <td width="25%" valign="top"><b>Device Search with images</b><br />Similar to XToys.</td>
+    <td width="25%" valign="top"><b>Floating window settings</b><br />To allow more comfortable one hand use ( ͡° ͜ʖ ͡°)</td>
+    <td width="25%" valign="top"><b>Floating Window on the Homescreen</b></td>
   </tr>
 </table>
 
