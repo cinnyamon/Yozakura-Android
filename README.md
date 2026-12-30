@@ -25,8 +25,8 @@ As I am a beginner I encourage any support or recommendations or ideas. Feel fre
     <td width="25%" align="center" valign="top"><img src="screenshots/setup.png" alt="Setup" width="100%" /></td>
   </tr>
   <tr>
-    <td width="25%" valign="top"><b>All Chats</b></td>
-    <td width="25%" valign="top"><b>Roleplaying with Miko desu</b></td>
+    <td width="25%" valign="top"><b>All Chats</b><br />Also the homepage of the app</td>
+    <td width="25%" valign="top"><b>Roleplaying with Miko desu</b><br />Characters understand images and talk about them</td>
     <td width="25%" valign="top"><b>Control Room</b><br />Each toy will have different buttons depending on its functions.</td>
     <td width="25%" valign="top"><b>Settings/Setup page</b></td>
   </tr>
@@ -43,7 +43,7 @@ As I am a beginner I encourage any support or recommendations or ideas. Feel fre
     <td width="25%" valign="top"><b>Protocols and Favorite devices/Recent devices</b></td>
     <td width="25%" valign="top"><b>Device Search with images</b><br />Similar to XToys.</td>
     <td width="25%" valign="top"><b>Floating window settings</b><br />To allow more comfortable one hand use ( ͡° ͜ʖ ͡°)</td>
-    <td width="25%" valign="top"><b>Floating Window on the Homescreen</b></td>
+    <td width="25%" valign="top"><b>Floating Window on the Homescreen</b><br />and Sparkle armpits</td>
   </tr>
 </table>
 
