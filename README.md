@@ -4,23 +4,55 @@
 <img src="assets/yozakura-icon.png" alt="Yozakura" width="120" />
 </div>
 
-An open-source companion app that can be used with LoveSpouse compatible toys\* and allows for a locally running AI to control said toys. The project aims to allow you to either freely chat with your favorite character or let them control your toy. It works through llama.cpp or through LM-studio so you can download your fav tool enabled model and connect it. Only works on local network for now but tailscale instructions will be available in the future.
+An open-source companion app that can be used with LoveSpouse compatible toys\* and allows for a locally running AI to control said toys. The project aims to allow you to either freely roleplay or chat with your favorite character or let them control your toy. It works through llama.cpp or through LM-studio so you can download your fav tool enabled model and connect it. Only works on local network for now but tailscale instructions will be available in the future.
 
-This project was done with the help of locally ran AI. So expect some bugs or issues. Also i've build this project for myself and decided to open source it, I only have 1 LoveSpouse toy available which i initially built this project for and then decided on a whim to allow the rest to be connected too. The rest of the device protocols are available thanks to the [Love Spouse Controller](https://github.com/hirusha-adi/love-spouse-controller) project on github.
+This is my first Kotlin project so expect some bugs or issues. Also i've built this project for myself and decided to open source it, I only have 1 LoveSpouse toy available which i initially built this project for and then decided on a whim to allow the rest to be connected too. The rest of the device protocols are available thanks to the [Love Spouse Controller](https://github.com/hirusha-adi/love-spouse-controller) project on github.
 
 \*untested toys/features
 
 Package `dev.toyai.yozakura`, minSdk 26, target/compileSdk 35.
 Kotlin + Jetpack Compose
 
+As I am a beginner I encourage any support or recommendations or ideas. Feel free to contribute too if you'd like to, I'm quite friendly. You can use AI to contribute as well just dont send 1 million line PR plz.
+
 ## Screenshots
 
 <table>
   <tr>
-    <td align="center" width="25%"><img src="screenshots/chat.png" alt="Chat" width="100%" /><br /><sub>Chat</sub></td>
-    <td align="center" width="25%"><img src="screenshots/room.png" alt="Room" width="100%" /><br /><sub>Room</sub></td>
-    <td align="center" width="25%"><img src="screenshots/playback.png" alt="Playback" width="100%" /><br /><sub>Playback</sub></td>
-    <td align="center" width="25%"><img src="screenshots/setup.png" alt="Setup" width="100%" /><br /><sub>Setup</sub></td>
+    <th width="38%" align="left">Screenshot</th>
+    <th align="left">About</th>
+  </tr>
+  <tr>
+    <td width="38%" align="center"><img src="screenshots/chats.png" alt="All Chats" width="170" /></td>
+    <td valign="middle"><b>All Chats</b></td>
+  </tr>
+  <tr>
+    <td width="38%" align="center"><img src="screenshots/roleplaying.png" alt="Roleplaying" width="170" /></td>
+    <td valign="middle"><b>Roleplaying with Miko desu</b></td>
+  </tr>
+  <tr>
+    <td width="38%" align="center"><img src="screenshots/room.png" alt="Control Room" width="170" /></td>
+    <td valign="middle"><b>Control Room</b><br />Each toy will have different buttons depending on its functions.</td>
+  </tr>
+  <tr>
+    <td width="38%" align="center"><img src="screenshots/setup.png" alt="Setup" width="170" /></td>
+    <td valign="middle"><b>Settings/Setup page</b></td>
+  </tr>
+  <tr>
+    <td width="38%" align="center"><img src="screenshots/devices.png" alt="Devices" width="170" /></td>
+    <td valign="middle"><b>Protocols and Favorite devices/Recent devices</b></td>
+  </tr>
+  <tr>
+    <td width="38%" align="center"><img src="screenshots/device_catalog.png" alt="Device Search" width="170" /></td>
+    <td valign="middle"><b>Device Search with images</b><br />Similar to XToys.</td>
+  </tr>
+  <tr>
+    <td width="38%" align="center"><img src="screenshots/floating_window_settings.png" alt="Floating window settings" width="170" /></td>
+    <td valign="middle"><b>Floating window settings</b><br />To allow more comfortable one hand use ( ͡° ͜ʖ ͡°)</td>
+  </tr>
+  <tr>
+    <td width="38%" align="center"><img src="screenshots/floating_window.png" alt="Floating Window" width="170" /></td>
+    <td valign="middle"><b>Floating Window on the Homescreen</b></td>
   </tr>
 </table>
 
